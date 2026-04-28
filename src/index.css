@@ -1,0 +1,62 @@
+@import '@xyflow/react/dist/style.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
+  color: #27272a;
+  background: #f7f7f8;
+  overflow: hidden;
+}
+
+/* React Flow light theme overrides */
+.react-flow__background { background-color: #f7f7f8; }
+.react-flow__node { font-size: 13px; }
+
+/* Clear React Flow's built-in styles for input/output node types
+   (our custom nodes render their own border/background via NodeShell). */
+.react-flow__node-input,
+.react-flow__node-output,
+.react-flow__node-default,
+.react-flow__node-group {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: inherit;
+  box-shadow: none;
+  width: auto;
+}
+
+.react-flow__edge-path { stroke: #a1a1aa; stroke-width: 2; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: #7c6fff; }
+.react-flow__edge.running .react-flow__edge-path { stroke: #7c6fff; stroke-dasharray: 6; animation: dashflow 0.6s linear infinite; }
+.react-flow__handle { width: 10px; height: 10px; background: #a1a1aa; border: 2px solid #ffffff; }
+.react-flow__handle:hover { background: #7c6fff; }
+.react-flow__controls { background: #ffffff; border: 1px solid #e4e4e7; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+.react-flow__controls button { background: #ffffff; color: #3f3f46; border-bottom: 1px solid #e4e4e7; fill: #3f3f46; }
+.react-flow__controls button:hover { background: #f4f4f5; }
+.react-flow__minimap { background: #ffffff; border: 1px solid #e4e4e7; }
+.react-flow__attribution { background: transparent; }
+
+@keyframes dashflow {
+  to { stroke-dashoffset: -12; }
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(124, 111, 255, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(124, 111, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(124, 111, 255, 0); }
+}
+
+.state-running { animation: pulse-ring 1.4s infinite; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }

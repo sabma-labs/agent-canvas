@@ -1,0 +1,206 @@
+import { create } from 'zustand'
+import {
+  applyNodeChanges,
+  applyEdgeChanges,
+  addEdge,
+  Connection,
+  NodeChange,
+  EdgeChange,
+} from '@xyflow/react'
+import { FlowNode, FlowEdge, NodeKind, FlowNodeData, RunMetrics } from './types'
+
+interface Settings {
+  apiMode: 'proxy' | 'direct'
+  proxyUrl: string
+  proxyToken: string
+  apiKey: string
+  defaultModel: string
+  chaosMode: boolean
+  /** Google Cloud OAuth Client ID for Desktop client type (used in Tauri). */
+  googleDesktopClientId: string
+  /** Google Cloud OAuth Client Secret for Desktop client type. Google requires
+   *  this even with PKCE for desktop clients. */
+  googleDesktopClientSecret: string
+  /** Telegram Bot API token from @BotFather. */
+  telegramBotToken: string
+  /** Localhost port the WhatsApp Baileys sidecar listens on. */
+  whatsappSidecarPort: number
+}
+
+interface Store {
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+  selectedId: string | null
+  isRunning: boolean
+  runMetrics: RunMetrics | null
+  pendingGate: { nodeId: string; message: string } | null
+  settings: Settings
+
+  onNodesChange: (c: NodeChange[]) => void
+  onEdgesChange: (c: EdgeChange[]) => void
+  onConnect: (c: Connection) => void
+  addNode: (
+    kind: NodeKind,
+    position: { x: number; y: number },
+    overrides?: Partial<FlowNodeData>,
+  ) => void
+  updateNode: (id: string, data: Partial<FlowNodeData>) => void
+  deleteNode: (id: string) => void
+  setSelected: (id: string | null) => void
+  loadWorkflow: (nodes: FlowNode[], edges: FlowEdge[]) => void
+  resetStates: () => void
+  setRunning: (running: boolean) => void
+  setMetrics: (m: RunMetrics | null) => void
+  setPendingGate: (g: { nodeId: string; message: string } | null) => void
+  updateSettings: (s: Partial<Settings>) => void
+}
+
+const makeDefaultData = (kind: NodeKind): FlowNodeData => {
+  const base = { state: 'idle' as const }
+  switch (kind) {
+    case 'input':
+      return { ...base, kind, label: 'Input', value: '' }
+    case 'agent':
+      return {
+        ...base,
+        kind,
+        label: 'New Agent',
+        role: 'Researcher',
+        model: 'gpt-4o-mini',
+        systemPrompt: 'You are a helpful assistant.',
+        userPromptTemplate: '{{input}}',
+      }
+    case 'tool':
+      return { ...base, kind, label: 'Web Search', toolType: 'web_search', params: {} }
+    case 'parallel':
+      return { ...base, kind, label: 'Parallel' }
+    case 'router':
+      return {
+        ...base,
+        kind,
+        label: 'Router',
+        routes: ['path_a', 'path_b'],
+        decisionPrompt:
+          'Based on the input, choose one of: {{routes}}. Reply with only the chosen name.',
+        model: 'gpt-4o-mini',
+      }
+    case 'gate':
+      return {
+        ...base,
+        kind,
+        label: 'Governance Gate',
+        mode: 'human_approval',
+        threshold: 0.7,
+        message: 'Review the upstream output before proceeding.',
+      }
+    case 'output':
+      return { ...base, kind, label: 'Output' }
+  }
+}
+
+let idCounter = 1
+const newId = () => `n${idCounter++}_${Date.now().toString(36)}`
+
+export const useStore = create<Store>((set, get) => ({
+  nodes: [],
+  edges: [],
+  selectedId: null,
+  isRunning: false,
+  runMetrics: null,
+  pendingGate: null,
+  settings: {
+    apiMode: 'direct',
+    proxyUrl: '',
+    proxyToken: '',
+    apiKey: localStorage.getItem('agentcanvas_api_key') || '',
+    defaultModel: 'gpt-4o-mini',
+    chaosMode: false,
+    googleDesktopClientId: localStorage.getItem('agentcanvas_google_desktop_client_id') || '',
+    googleDesktopClientSecret: localStorage.getItem('agentcanvas_google_desktop_client_secret') || '',
+    telegramBotToken: localStorage.getItem('agentcanvas_telegram_bot_token') || '',
+    whatsappSidecarPort:
+      Number(localStorage.getItem('agentcanvas_whatsapp_sidecar_port')) || 51234,
+  },
+
+  onNodesChange: (changes) =>
+    set({ nodes: applyNodeChanges(changes, get().nodes) as FlowNode[] }),
+
+  onEdgesChange: (changes) =>
+    set({ edges: applyEdgeChanges(changes, get().edges) as FlowEdge[] }),
+
+  onConnect: (connection) =>
+    set({ edges: addEdge(connection, get().edges) as FlowEdge[] }),
+
+  addNode: (kind, position, overrides) => {
+    const node: FlowNode = {
+      id: newId(),
+      type: kind,
+      position,
+      data: { ...makeDefaultData(kind), ...(overrides || {}) } as FlowNodeData,
+    }
+    set({ nodes: [...get().nodes, node], selectedId: node.id })
+  },
+
+  updateNode: (id, data) =>
+    set({
+      nodes: get().nodes.map((n) =>
+        n.id === id ? { ...n, data: { ...n.data, ...data } as FlowNodeData } : n,
+      ),
+    }),
+
+  deleteNode: (id) =>
+    set({
+      nodes: get().nodes.filter((n) => n.id !== id),
+      edges: get().edges.filter((e) => e.source !== id && e.target !== id),
+      selectedId: get().selectedId === id ? null : get().selectedId,
+    }),
+
+  setSelected: (id) => set({ selectedId: id }),
+
+  loadWorkflow: (nodes, edges) =>
+    set({ nodes, edges, selectedId: null, runMetrics: null }),
+
+  resetStates: () =>
+    set({
+      nodes: get().nodes.map((n) => ({
+        ...n,
+        data: {
+          ...n.data,
+          state: 'idle',
+          output: undefined,
+          error: undefined,
+          duration: undefined,
+          tokens: undefined,
+          cost: undefined,
+        } as FlowNodeData,
+      })),
+      runMetrics: null,
+    }),
+
+  setRunning: (running) => set({ isRunning: running }),
+  setMetrics: (m) => set({ runMetrics: m }),
+  setPendingGate: (g) => set({ pendingGate: g }),
+
+  updateSettings: (s) => {
+    const next = { ...get().settings, ...s }
+    set({ settings: next })
+    if (s.apiKey !== undefined) {
+      localStorage.setItem('agentcanvas_api_key', s.apiKey)
+    }
+    if (s.googleDesktopClientId !== undefined) {
+      localStorage.setItem('agentcanvas_google_desktop_client_id', s.googleDesktopClientId)
+    }
+    if (s.googleDesktopClientSecret !== undefined) {
+      localStorage.setItem('agentcanvas_google_desktop_client_secret', s.googleDesktopClientSecret)
+    }
+    if (s.telegramBotToken !== undefined) {
+      localStorage.setItem('agentcanvas_telegram_bot_token', s.telegramBotToken)
+    }
+    if (s.whatsappSidecarPort !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_whatsapp_sidecar_port',
+        String(s.whatsappSidecarPort),
+      )
+    }
+  },
+}))

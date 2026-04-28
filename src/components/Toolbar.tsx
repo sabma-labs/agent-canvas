@@ -1,0 +1,649 @@
+import { useEffect, useState } from 'react'
+import {
+  Play,
+  Settings,
+  Share2,
+  Flame,
+  Download,
+  Upload,
+  LayoutTemplate,
+  ChevronDown,
+} from 'lucide-react'
+import { useStore } from '../store'
+import { runWorkflow } from '../engine'
+import { TEMPLATES } from '../templates'
+import {
+  getGoogleStatus,
+  startGoogleOAuth,
+  disconnectGoogle,
+  GoogleStatus,
+} from '../googleApi'
+import { isTauri } from '../util'
+import {
+  whatsappStatus,
+  whatsappQr,
+  whatsappLogin,
+  whatsappLogout,
+  WhatsAppStatus,
+} from '../messagingApi'
+import { QRCodeSVG } from 'qrcode.react'
+
+export function Toolbar() {
+  const { isRunning, settings, updateSettings, nodes, edges, loadWorkflow } = useStore()
+  const [showSettings, setShowSettings] = useState(false)
+  const [showTemplates, setShowTemplates] = useState(false)
+
+  // Handle the post-OAuth redirect hash. Worker sends users back with
+  // #google=success or #google=error&detail=...
+  useEffect(() => {
+    const hash = window.location.hash
+    if (!hash.startsWith('#google=')) return
+    const params = new URLSearchParams(hash.slice(1))
+    const status = params.get('google')
+    const detail = params.get('detail') || ''
+    history.replaceState(null, '', window.location.pathname + window.location.search)
+    if (status === 'success') {
+      setShowSettings(true)
+    } else if (status === 'error') {
+      alert(`Google connection failed: ${detail || 'unknown error'}`)
+    }
+  }, [])
+
+  const loadTemplate = (id: string) => {
+    const t = TEMPLATES.find((x) => x.id === id)
+    if (!t) return
+    loadWorkflow(
+      t.nodes.map((n) => ({ ...n })),
+      t.edges.map((e) => ({ ...e })),
+    )
+    setShowTemplates(false)
+  }
+
+  const handleShare = async () => {
+    const data = btoa(encodeURIComponent(JSON.stringify({ nodes, edges })))
+    const url = `${window.location.origin}${window.location.pathname}#w=${data}`
+    try {
+      await navigator.clipboard.writeText(url)
+      alert('Shareable URL copied to clipboard!')
+    } catch {
+      prompt('Copy this URL:', url)
+    }
+  }
+
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify({ nodes, edges }, null, 2)], {
+      type: 'application/json',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `workflow-${Date.now()}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleImport = () => {
+    const inp = document.createElement('input')
+    inp.type = 'file'
+    inp.accept = '.json'
+    inp.onchange = async () => {
+      const f = inp.files?.[0]
+      if (!f) return
+      const text = await f.text()
+      const data = JSON.parse(text)
+      loadWorkflow(data.nodes, data.edges)
+    }
+    inp.click()
+  }
+
+  return (
+    <>
+      <div className="h-12 bg-canvas-panel border-b border-canvas-border flex items-center px-3 gap-2">
+        <button
+          onClick={() => runWorkflow()}
+          disabled={isRunning}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-canvas-accent rounded text-white text-sm font-medium hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Play size={14} />
+          {isRunning ? 'Running…' : 'Run'}
+        </button>
+
+        <div className="relative">
+          <button
+            onClick={() => setShowTemplates((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border ${
+              showTemplates
+                ? 'bg-canvas-accent/10 text-canvas-accent border-canvas-accent/40'
+                : 'text-zinc-600 border-canvas-border hover:text-zinc-900 hover:bg-zinc-50'
+            }`}
+          >
+            <LayoutTemplate size={12} />
+            Templates
+            <ChevronDown
+              size={12}
+              className={showTemplates ? 'rotate-180 transition' : 'transition'}
+            />
+          </button>
+
+          {showTemplates && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowTemplates(false)}
+              />
+              <div className="absolute left-0 top-full mt-1 w-80 bg-canvas-panel border border-canvas-border rounded-lg shadow-lg z-50 p-2 space-y-1 max-h-[70vh] overflow-y-auto">
+                {TEMPLATES.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => loadTemplate(t.id)}
+                    className="w-full text-left px-3 py-2 rounded-md border border-canvas-border hover:border-canvas-accent hover:bg-zinc-50 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-medium text-zinc-800">{t.name}</div>
+                      <div
+                        className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0"
+                        style={{ background: '#7c6fff22', color: '#5b4fe0' }}
+                      >
+                        {t.pattern}
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5 leading-tight line-clamp-2">
+                      {t.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        <button
+          onClick={() => updateSettings({ chaosMode: !settings.chaosMode })}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border ${
+            settings.chaosMode
+              ? 'bg-red-500/15 text-red-600 border-red-400/60'
+              : 'text-zinc-600 border-canvas-border hover:text-zinc-900 hover:bg-zinc-50'
+          }`}
+          title="Chaos Mode: randomly fail nodes"
+        >
+          <Flame size={12} />
+          Chaos {settings.chaosMode ? 'ON' : 'OFF'}
+        </button>
+
+        <div className="flex-1" />
+
+        <button
+          onClick={handleImport}
+          className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+          title="Import workflow JSON"
+        >
+          <Upload size={14} />
+        </button>
+        <button
+          onClick={handleExport}
+          className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+          title="Export workflow JSON"
+        >
+          <Download size={14} />
+        </button>
+        <button
+          onClick={handleShare}
+          className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+          title="Copy shareable URL"
+        >
+          <Share2 size={14} />
+        </button>
+        <button
+          onClick={() => setShowSettings(true)}
+          className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+        >
+          <Settings size={14} />
+        </button>
+      </div>
+
+      {showSettings && (
+        <div
+          className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center"
+          onClick={() => setShowSettings(false)}
+        >
+          <div
+            className="bg-canvas-panel border border-canvas-border rounded-lg w-[480px] max-h-[85vh] overflow-y-auto p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-semibold mb-3 text-zinc-800">Settings</div>
+
+            <div className="space-y-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                  API Mode
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => updateSettings({ apiMode: 'direct' })}
+                    className={`flex-1 px-3 py-2 text-xs rounded border ${
+                      settings.apiMode === 'direct'
+                        ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                        : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                    }`}
+                  >
+                    Direct (your API key)
+                  </button>
+                  <button
+                    onClick={() => updateSettings({ apiMode: 'proxy' })}
+                    className={`flex-1 px-3 py-2 text-xs rounded border ${
+                      settings.apiMode === 'proxy'
+                        ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                        : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                    }`}
+                  >
+                    Proxy (workshop token)
+                  </button>
+                </div>
+              </div>
+
+              {settings.apiMode === 'direct' ? (
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                    API Key (stored locally in your browser only)
+                  </div>
+                  <input
+                    type="password"
+                    className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                    placeholder="sk-... or anthropic key"
+                    value={settings.apiKey}
+                    onChange={(e) => updateSettings({ apiKey: e.target.value })}
+                  />
+                  <div className="text-[10px] text-zinc-600 mt-1">
+                    Key never leaves your device. It goes directly to the LLM provider.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                      Proxy URL
+                    </div>
+                    <input
+                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                      placeholder="https://your-worker.workers.dev"
+                      value={settings.proxyUrl}
+                      onChange={(e) => updateSettings({ proxyUrl: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                      Workshop Token
+                    </div>
+                    <input
+                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                      placeholder="workshop token provided by instructor"
+                      value={settings.proxyToken}
+                      onChange={(e) => updateSettings({ proxyToken: e.target.value })}
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="border-t border-canvas-border pt-4">
+                <GoogleConnectionPanel />
+              </div>
+              <div className="border-t border-canvas-border pt-4">
+                <TelegramPanel />
+              </div>
+              <div className="border-t border-canvas-border pt-4">
+                <WhatsAppPanel />
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowSettings(false)}
+              className="mt-5 w-full py-2 bg-canvas-accent rounded text-white text-sm"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function GoogleConnectionPanel() {
+  const { settings, updateSettings } = useStore()
+  const [status, setStatus] = useState<GoogleStatus | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const tauri = isTauri()
+  const webProxyReady =
+    settings.apiMode === 'proxy' && !!settings.proxyUrl && !!settings.proxyToken
+
+  // On desktop we can always check status (token lives in keychain).
+  // On web we need proxy mode + token to even ask the worker.
+  const canCheck = tauri || webProxyReady
+
+  const refresh = async () => {
+    if (!canCheck) {
+      setStatus(null)
+      return
+    }
+    setLoading(true)
+    setErr(null)
+    try {
+      setStatus(await getGoogleStatus())
+    } catch (e) {
+      setErr((e as Error).message)
+      setStatus({ connected: false })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.apiMode, settings.proxyUrl, settings.proxyToken])
+
+  const connect = async () => {
+    setConnecting(true)
+    setErr(null)
+    try {
+      await startGoogleOAuth()
+      // On web this is a redirect (we never reach here).
+      // On desktop the call resolves once OAuth completes.
+      await refresh()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-2">
+        Google Connection {tauri && <span className="text-zinc-400">· desktop</span>}
+      </div>
+
+      {tauri && (
+        <div className="mb-3 space-y-2">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+              Google OAuth Client ID
+            </div>
+            <input
+              className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs font-mono text-zinc-800 placeholder:text-zinc-400"
+              placeholder="xxxxxxxx.apps.googleusercontent.com"
+              value={settings.googleDesktopClientId}
+              onChange={(e) =>
+                updateSettings({ googleDesktopClientId: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+              Google OAuth Client Secret
+            </div>
+            <input
+              type="password"
+              className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs font-mono text-zinc-800 placeholder:text-zinc-400"
+              placeholder="GOCSPX-..."
+              value={settings.googleDesktopClientSecret}
+              onChange={(e) =>
+                updateSettings({ googleDesktopClientSecret: e.target.value })
+              }
+            />
+          </div>
+          <div className="text-[10px] text-zinc-500 leading-snug">
+            Google Cloud Console → Credentials → Desktop app OAuth client.
+          </div>
+        </div>
+      )}
+
+      {!tauri && !webProxyReady && (
+        <div className="text-[11px] text-zinc-500 italic">
+          Web mode: switch API Mode to Proxy and set Proxy URL + Workshop Token to enable
+          Gmail/Calendar tools.
+        </div>
+      )}
+
+      {canCheck && loading && (
+        <div className="text-[11px] text-zinc-500">checking…</div>
+      )}
+
+      {canCheck && !loading && status?.connected && (
+        <div className="space-y-2">
+          <div className="text-xs text-zinc-700">
+            Connected as{' '}
+            <span className="font-mono text-zinc-900">{status.email || '(unknown)'}</span>
+          </div>
+          <button
+            onClick={async () => {
+              try {
+                await disconnectGoogle()
+                refresh()
+              } catch (e) {
+                alert((e as Error).message)
+              }
+            }}
+            className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-600 hover:bg-zinc-50"
+          >
+            Disconnect
+          </button>
+        </div>
+      )}
+
+      {canCheck && !loading && !status?.connected && (
+        <div className="space-y-1">
+          <button
+            onClick={connect}
+            disabled={connecting}
+            className="text-xs px-3 py-1.5 rounded border border-canvas-accent text-canvas-accent hover:bg-canvas-accent/10 disabled:opacity-50"
+          >
+            {connecting ? 'Waiting for browser…' : 'Connect Google (Gmail + Calendar)'}
+          </button>
+          <div className="text-[10px] text-zinc-500">
+            Required for any <span className="font-mono">gmail_*</span> or{' '}
+            <span className="font-mono">calendar_*</span> tool node.
+          </div>
+          {err && <div className="text-[10px] text-red-600 mt-1">{err}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TelegramPanel() {
+  const { settings, updateSettings } = useStore()
+
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-2">
+        Telegram
+      </div>
+      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+        Bot Token (from @BotFather)
+      </div>
+      <input
+        type="password"
+        className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs font-mono text-zinc-800 placeholder:text-zinc-400"
+        placeholder="123456789:ABCdef..."
+        value={settings.telegramBotToken}
+        onChange={(e) => updateSettings({ telegramBotToken: e.target.value })}
+      />
+      <div className="text-[10px] text-zinc-500 mt-1 leading-snug">
+        From{' '}
+        <a
+          href="https://t.me/BotFather"
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          @BotFather
+        </a>{' '}
+        → <span className="font-mono">/newbot</span>.
+      </div>
+    </div>
+  )
+}
+
+function WhatsAppPanel() {
+  const { settings, updateSettings } = useStore()
+  const [status, setStatus] = useState<WhatsAppStatus | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const tauri = isTauri()
+
+  const refresh = async () => {
+    if (!tauri) return
+    try {
+      const s = await whatsappStatus()
+      setStatus(s)
+      if (s.qrPending) {
+        const q = await whatsappQr()
+        setQr(q.qr)
+      } else {
+        setQr(null)
+      }
+      setErr(null)
+    } catch (e) {
+      setErr((e as Error).message)
+      setStatus(null)
+      setQr(null)
+    }
+  }
+
+  useEffect(() => {
+    if (!tauri) return
+    refresh()
+    // Light polling so QR appears + status updates without manual refresh
+    const id = window.setInterval(refresh, 3000)
+    return () => window.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.whatsappSidecarPort])
+
+  if (!tauri) {
+    return (
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-2">
+          WhatsApp
+        </div>
+        <div className="text-[11px] text-zinc-500 italic">
+          WhatsApp tools only work in the desktop app (Tauri) — they need the
+          local Baileys sidecar.
+        </div>
+      </div>
+    )
+  }
+
+  const connect = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await whatsappLogin()
+      await refresh()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async () => {
+    setBusy(true)
+    try {
+      await whatsappLogout()
+      await refresh()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-2">
+        WhatsApp <span className="text-zinc-400">· via local Baileys sidecar</span>
+      </div>
+      <div className="space-y-2">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+            Sidecar Port
+          </div>
+          <input
+            type="number"
+            className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs font-mono text-zinc-800"
+            value={settings.whatsappSidecarPort}
+            onChange={(e) =>
+              updateSettings({
+                whatsappSidecarPort: Number(e.target.value) || 51234,
+              })
+            }
+          />
+          <div className="text-[10px] text-zinc-500 mt-1 leading-snug">
+            Sidecar runs locally; see README.
+          </div>
+        </div>
+
+        {!status && (
+          <div className="text-[11px] text-red-600">
+            {err || 'Sidecar unreachable. Start it in a separate terminal.'}
+          </div>
+        )}
+
+        {status?.connected && (
+          <div className="space-y-2">
+            <div className="text-xs text-zinc-700">
+              Connected as{' '}
+              <span className="font-mono text-zinc-900">
+                {status.user?.id || '(unknown)'}
+              </span>
+            </div>
+            <button
+              onClick={disconnect}
+              disabled={busy}
+              className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              {busy ? '…' : 'Disconnect'}
+            </button>
+          </div>
+        )}
+
+        {status && !status.connected && qr && (
+          <div className="space-y-2">
+            <div className="text-xs text-zinc-700">Scan with WhatsApp:</div>
+            <div className="bg-white p-3 rounded border border-canvas-border inline-block">
+              <QRCodeSVG value={qr} size={180} level="M" />
+            </div>
+            <div className="text-[10px] text-zinc-500 leading-snug">
+              WhatsApp → Settings → Linked Devices.
+            </div>
+          </div>
+        )}
+
+        {status && !status.connected && !qr && (
+          <div className="space-y-1">
+            <button
+              onClick={connect}
+              disabled={busy}
+              className="text-xs px-3 py-1.5 rounded border border-canvas-accent text-canvas-accent hover:bg-canvas-accent/10 disabled:opacity-50"
+            >
+              {busy ? 'Starting…' : 'Connect WhatsApp'}
+            </button>
+            <div className="text-[10px] text-zinc-500">
+              A QR code will appear here.
+            </div>
+          </div>
+        )}
+
+        {err && status && (
+          <div className="text-[10px] text-red-600 mt-1">{err}</div>
+        )}
+      </div>
+    </div>
+  )
+}

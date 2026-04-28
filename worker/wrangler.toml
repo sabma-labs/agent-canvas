@@ -1,0 +1,22 @@
+name = "agentcanvas-proxy"
+main = "index.ts"
+compatibility_date = "2025-04-01"
+
+[[kv_namespaces]]
+binding = "USAGE_KV"
+id = "REPLACE_WITH_YOUR_KV_ID"
+
+# Required secrets (set with `wrangler secret put <NAME>`):
+#
+#   OPENAI_API_KEY        — for the LLM proxy (existing)
+#   ANTHROPIC_API_KEY     — for the LLM proxy (existing)
+#   WORKSHOP_TOKENS       — JSON map of token → {budget} (existing)
+#
+#   GOOGLE_CLIENT_ID      — Google Cloud OAuth 2.0 client ID
+#   GOOGLE_CLIENT_SECRET  — matching client secret
+#   APP_URL               — your AgentCanvas frontend URL (no trailing slash)
+#                           e.g. https://agentcanvas.pages.dev
+#                           Used to redirect users back after Google OAuth.
+#
+# Authorized redirect URI (configure on the Google side):
+#   https://<your-worker>.workers.dev/oauth/google/callback

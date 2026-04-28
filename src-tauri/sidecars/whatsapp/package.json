@@ -1,0 +1,15 @@
+{
+  "name": "agentcanvas-whatsapp-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp connector for AgentCanvas. Wraps Baileys (WhatsApp Web reverse-engineered protocol) and exposes a small localhost HTTP API for the Tauri main process to call.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "PORT=51234 node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.0",
+    "express": "^4.21.0"
+  }
+}

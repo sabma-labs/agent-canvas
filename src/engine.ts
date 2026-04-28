@@ -1,0 +1,406 @@
+import { useStore } from './store'
+import { callLLM, webSearch, urlFetch } from './llm'
+import {
+  gmailSearch,
+  gmailGet,
+  gmailDraft,
+  gmailLabelsCreate,
+  gmailLabelsModify,
+  calendarEventsList,
+  calendarEventsCreate,
+} from './googleApi'
+import {
+  telegramSendMessage,
+  telegramGetUpdates,
+  telegramSendPhoto,
+  whatsappSendMessage,
+  whatsappGetInbox,
+} from './messagingApi'
+import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
+
+function parseJsonInput(input: string, errMsg: string, optional = false): any {
+  let s = (input || '').trim()
+  // Strip markdown code fences (agents often wrap JSON in ```json ... ```)
+  s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
+  if (!s) {
+    if (optional) return null
+    throw new Error(`${errMsg} (got empty input)`)
+  }
+  try {
+    return JSON.parse(s)
+  } catch {
+    // Last resort: pull out the first {...} or [...] block
+    const m = s.match(/[\{\[][\s\S]*[\}\]]/)
+    if (m) {
+      try {
+        return JSON.parse(m[0])
+      } catch {}
+    }
+    if (optional) return null
+    throw new Error(`${errMsg} — input was not valid JSON: ${s.slice(0, 120)}`)
+  }
+}
+
+function interpolate(template: string, ctx: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => ctx[key] ?? `{{${key}}}`)
+}
+
+function getInputs(node: FlowNode, edges: FlowEdge[], nodes: FlowNode[]): string {
+  const incoming = edges.filter((e) => e.target === node.id)
+  if (incoming.length === 0) return ''
+  const parts: string[] = []
+  for (const e of incoming) {
+    const src = nodes.find((n) => n.id === e.source)
+    if (src?.data.output) {
+      // Router uses edge labels to pick paths — only accept matching branch
+      if (src.data.kind === 'router') {
+        const selected = (src.data as { selectedRoute?: string }).selectedRoute
+        if (e.sourceHandle && e.sourceHandle !== selected) continue
+      }
+      parts.push(src.data.output)
+    }
+  }
+  return parts.join('\n\n---\n\n')
+}
+
+function topoLayers(nodes: FlowNode[], edges: FlowEdge[]): FlowNode[][] {
+  const inDeg = new Map<string, number>()
+  nodes.forEach((n) => inDeg.set(n.id, 0))
+  edges.forEach((e) => inDeg.set(e.target, (inDeg.get(e.target) || 0) + 1))
+
+  const layers: FlowNode[][] = []
+  let frontier = nodes.filter((n) => (inDeg.get(n.id) || 0) === 0)
+
+  while (frontier.length > 0) {
+    layers.push(frontier)
+    const next: FlowNode[] = []
+    for (const n of frontier) {
+      for (const e of edges.filter((e) => e.source === n.id)) {
+        const remaining = (inDeg.get(e.target) || 0) - 1
+        inDeg.set(e.target, remaining)
+        if (remaining === 0) {
+          const tgt = nodes.find((x) => x.id === e.target)
+          if (tgt) next.push(tgt)
+        }
+      }
+    }
+    frontier = next
+  }
+  return layers
+}
+
+async function executeNode(node: FlowNode): Promise<void> {
+  const { nodes, edges, settings, updateNode, setPendingGate } = useStore.getState()
+  const t0 = performance.now()
+  updateNode(node.id, { state: 'running' })
+
+  if (settings.chaosMode && Math.random() < 0.3 && node.data.kind !== 'input') {
+    await new Promise((r) => setTimeout(r, 400))
+    updateNode(node.id, {
+      state: 'error',
+      error: 'Simulated failure (Chaos Mode). Add a Gate node to handle this.',
+      duration: performance.now() - t0,
+    })
+    throw new Error('chaos')
+  }
+
+  const input = getInputs(node, edges, nodes)
+
+  try {
+    if (node.data.kind === 'input') {
+      updateNode(node.id, {
+        state: 'complete',
+        output: (node.data as FlowNodeData & { value: string }).value,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+
+    if (node.data.kind === 'agent') {
+      const d = node.data as FlowNodeData & {
+        model: string
+        systemPrompt: string
+        userPromptTemplate: string
+      }
+      const prompt = interpolate(d.userPromptTemplate, { input })
+      const res = await callLLM(d.model, d.systemPrompt, prompt)
+      updateNode(node.id, {
+        state: 'complete',
+        output: res.text,
+        tokens: res.tokens,
+        cost: res.cost,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+
+    if (node.data.kind === 'tool') {
+      const d = node.data as ToolNodeData
+      const params = d.params || {}
+      let outRaw: unknown
+
+      switch (d.toolType) {
+        case 'web_search':
+          outRaw = await webSearch(input)
+          break
+        case 'url_fetch':
+          outRaw = await urlFetch(input)
+          break
+
+        case 'gmail_search': {
+          const max =
+            typeof params.maxResults === 'number' ? params.maxResults : 10
+          outRaw = await gmailSearch(input.trim(), max)
+          break
+        }
+        case 'gmail_get': {
+          // Accept either a bare messageId string or a JSON {id} / {messageId}
+          const trimmed = input.trim()
+          let id = trimmed
+          const parsed = parseJsonInput(trimmed, '', true)
+          if (parsed && typeof parsed === 'object') {
+            id = parsed.messageId || parsed.id || id
+          }
+          if (!id) throw new Error('gmail_get needs a messageId')
+          outRaw = await gmailGet(id)
+          break
+        }
+        case 'gmail_draft': {
+          const p = parseJsonInput(
+            input,
+            'gmail_draft requires JSON {to, subject, body, threadId?, inReplyTo?}',
+          )
+          outRaw = await gmailDraft(p)
+          break
+        }
+        case 'gmail_labels_create':
+          outRaw = await gmailLabelsCreate(input.trim())
+          break
+        case 'gmail_labels_modify': {
+          const fromInput = parseJsonInput(input, '', true)
+          let messageId = ''
+          let addNames: string[] | undefined
+          let removeNames: string[] | undefined
+          if (fromInput && typeof fromInput === 'object') {
+            messageId =
+              fromInput.messageId || fromInput.id || ''
+            if (Array.isArray(fromInput.addLabelNames))
+              addNames = fromInput.addLabelNames
+            if (Array.isArray(fromInput.removeLabelNames))
+              removeNames = fromInput.removeLabelNames
+          } else if (typeof input === 'string' && input.trim()) {
+            messageId = input.trim()
+          }
+          // Static params override input-derived
+          if (Array.isArray(params.addLabelNames))
+            addNames = params.addLabelNames as string[]
+          if (Array.isArray(params.removeLabelNames))
+            removeNames = params.removeLabelNames as string[]
+          if (!messageId)
+            throw new Error(
+              'gmail_labels_modify needs messageId (string input, or JSON {messageId})',
+            )
+          outRaw = await gmailLabelsModify({
+            messageId,
+            addLabelNames: addNames,
+            removeLabelNames: removeNames,
+            createMissing:
+              typeof params.createMissing === 'boolean'
+                ? (params.createMissing as boolean)
+                : true,
+          })
+          break
+        }
+
+        case 'calendar_events_list': {
+          const p = parseJsonInput(
+            input,
+            'calendar_events_list requires JSON {timeMin, timeMax, calendarId?}',
+          )
+          outRaw = await calendarEventsList(p.timeMin, p.timeMax, p.calendarId)
+          break
+        }
+        case 'calendar_events_create': {
+          const p = parseJsonInput(
+            input,
+            'calendar_events_create requires JSON event payload',
+          )
+          outRaw = await calendarEventsCreate(p)
+          break
+        }
+
+        case 'telegram_send_message': {
+          const p = parseJsonInput(
+            input,
+            'telegram_send_message requires JSON {chatId, text, parseMode?, replyToMessageId?}',
+          )
+          outRaw = await telegramSendMessage(p)
+          break
+        }
+        case 'telegram_get_updates': {
+          // Input is optional; accept either empty or JSON {offset, limit, timeout}
+          const p = parseJsonInput(input, '', true) || {}
+          outRaw = await telegramGetUpdates(p)
+          break
+        }
+        case 'telegram_send_photo': {
+          const p = parseJsonInput(
+            input,
+            'telegram_send_photo requires JSON {chatId, photo, caption?}',
+          )
+          outRaw = await telegramSendPhoto(p)
+          break
+        }
+
+        case 'whatsapp_send_message': {
+          const p = parseJsonInput(
+            input,
+            'whatsapp_send_message requires JSON {jid, text}',
+          )
+          outRaw = await whatsappSendMessage(p)
+          break
+        }
+        case 'whatsapp_get_inbox': {
+          const p = parseJsonInput(input, '', true) || {}
+          outRaw = await whatsappGetInbox(p)
+          break
+        }
+
+        default:
+          throw new Error(`Unknown toolType: ${(d as { toolType: string }).toolType}`)
+      }
+
+      const out =
+        typeof outRaw === 'string' ? outRaw : JSON.stringify(outRaw, null, 2)
+      updateNode(node.id, {
+        state: 'complete',
+        output: out,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+
+    if (node.data.kind === 'parallel') {
+      updateNode(node.id, {
+        state: 'complete',
+        output: input,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+
+    if (node.data.kind === 'router') {
+      const d = node.data as FlowNodeData & {
+        routes: string[]
+        decisionPrompt: string
+        model?: string
+      }
+      const prompt = interpolate(d.decisionPrompt, {
+        input,
+        routes: d.routes.join(', '),
+      })
+      const res = await callLLM(
+        d.model || settings.defaultModel,
+        'You are a routing decision engine. Reply with only the chosen route name.',
+        prompt,
+      )
+      const picked =
+        d.routes.find((r) => res.text.toLowerCase().includes(r.toLowerCase())) ||
+        d.routes[0]
+      updateNode(node.id, {
+        state: 'complete',
+        output: input,
+        selectedRoute: picked,
+        tokens: res.tokens,
+        cost: res.cost,
+        duration: performance.now() - t0,
+      } as Partial<FlowNodeData>)
+      return
+    }
+
+    if (node.data.kind === 'gate') {
+      const d = node.data as FlowNodeData & { mode: string; message: string }
+      updateNode(node.id, { state: 'waiting' })
+      setPendingGate({ nodeId: node.id, message: d.message })
+
+      // Wait for user decision
+      const decision = await new Promise<'approved' | 'rejected'>((resolve) => {
+        const unsub = useStore.subscribe((s) => {
+          const self = s.nodes.find((n) => n.id === node.id)
+          const r = (self?.data as { resolved?: 'approved' | 'rejected' })?.resolved
+          if (r) {
+            unsub()
+            resolve(r)
+          }
+        })
+      })
+
+      setPendingGate(null)
+
+      if (decision === 'rejected') {
+        updateNode(node.id, {
+          state: 'error',
+          error: 'Rejected by human reviewer',
+          duration: performance.now() - t0,
+        })
+        throw new Error('rejected')
+      }
+
+      updateNode(node.id, {
+        state: 'complete',
+        output: input,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+
+    if (node.data.kind === 'output') {
+      updateNode(node.id, {
+        state: 'complete',
+        output: input,
+        duration: performance.now() - t0,
+      })
+      return
+    }
+  } catch (e) {
+    const msg = (e as Error).message
+    if (msg !== 'chaos' && msg !== 'rejected') {
+      updateNode(node.id, {
+        state: 'error',
+        error: msg,
+        duration: performance.now() - t0,
+      })
+    }
+    throw e
+  }
+}
+
+export async function runWorkflow(): Promise<void> {
+  const { nodes, edges, resetStates, setRunning, setMetrics } = useStore.getState()
+  resetStates()
+  setRunning(true)
+
+  const t0 = performance.now()
+  const layers = topoLayers(nodes, edges)
+
+  try {
+    for (const layer of layers) {
+      const results = await Promise.allSettled(layer.map((n) => executeNode(n)))
+      const failures = results.filter((r) => r.status === 'rejected')
+      if (failures.length === layer.length && layer.length > 0) {
+        throw new Error('All nodes in layer failed')
+      }
+    }
+  } catch (e) {
+    console.error('Workflow aborted:', e)
+  }
+
+  const finalNodes = useStore.getState().nodes
+  const metrics: RunMetrics = {
+    totalMs: performance.now() - t0,
+    totalTokens: finalNodes.reduce((s, n) => s + (n.data.tokens || 0), 0),
+    totalCost: finalNodes.reduce((s, n) => s + (n.data.cost || 0), 0),
+  }
+  setMetrics(metrics)
+  setRunning(false)
+}
