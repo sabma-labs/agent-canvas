@@ -26,6 +26,8 @@ interface Settings {
   telegramBotToken: string
   /** Localhost port the WhatsApp Baileys sidecar listens on. */
   whatsappSidecarPort: number
+  /** DeepSeek v4-flash reasoning mode preference. */
+  deepseekThinkingMode: 'default' | 'thinking' | 'non-thinking'
 }
 
 interface Store {
@@ -127,6 +129,11 @@ export const useStore = create<Store>((set, get) => ({
     telegramBotToken: localStorage.getItem('agentcanvas_telegram_bot_token') || '',
     whatsappSidecarPort:
       Number(localStorage.getItem('agentcanvas_whatsapp_sidecar_port')) || 51234,
+    deepseekThinkingMode:
+      (localStorage.getItem('agentcanvas_deepseek_thinking_mode') as
+        | 'default'
+        | 'thinking'
+        | 'non-thinking') || 'default',
   },
 
   onNodesChange: (changes) =>
@@ -207,6 +214,12 @@ export const useStore = create<Store>((set, get) => ({
       localStorage.setItem(
         'agentcanvas_whatsapp_sidecar_port',
         String(s.whatsappSidecarPort),
+      )
+    }
+    if (s.deepseekThinkingMode !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_deepseek_thinking_mode',
+        s.deepseekThinkingMode,
       )
     }
   },

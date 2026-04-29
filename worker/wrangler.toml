@@ -10,6 +10,8 @@ id = "REPLACE_WITH_YOUR_KV_ID"
 #
 #   OPENAI_API_KEY        — for the LLM proxy (existing)
 #   ANTHROPIC_API_KEY     — for the LLM proxy (existing)
+#   DEEPSEEK_API_KEY      — for DeepSeek v4 models via proxy
+#   GEMINI_API_KEY        — for Gemini models via proxy
 #   WORKSHOP_TOKENS       — JSON map of token → {budget} (existing)
 #
 #   GOOGLE_CLIENT_ID      — Google Cloud OAuth 2.0 client ID

@@ -249,7 +249,7 @@ export function Toolbar() {
                   <input
                     type="password"
                     className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
-                    placeholder="sk-... or anthropic key"
+                    placeholder="OpenAI / Anthropic / DeepSeek / Gemini API key"
                     value={settings.apiKey}
                     onChange={(e) => updateSettings({ apiKey: e.target.value })}
                   />
@@ -283,6 +283,31 @@ export function Toolbar() {
                   </div>
                 </>
               )}
+
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                  DeepSeek Thinking Mode (v4-flash)
+                </div>
+                <select
+                  className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
+                  value={settings.deepseekThinkingMode}
+                  onChange={(e) =>
+                    updateSettings({
+                      deepseekThinkingMode: e.target.value as
+                        | 'default'
+                        | 'thinking'
+                        | 'non-thinking',
+                    })
+                  }
+                >
+                  <option value="default">Default (provider decides)</option>
+                  <option value="thinking">Thinking</option>
+                  <option value="non-thinking">Non-thinking</option>
+                </select>
+                <div className="text-[10px] text-zinc-500 mt-1">
+                  Applies to deepseek-v4-flash by mapping to legacy compatibility modes.
+                </div>
+              </div>
 
               <div className="border-t border-canvas-border pt-4">
                 <GoogleConnectionPanel />

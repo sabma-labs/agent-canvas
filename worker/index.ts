@@ -8,6 +8,8 @@ import type {
 export interface Env {
   OPENAI_API_KEY: string
   ANTHROPIC_API_KEY: string
+  DEEPSEEK_API_KEY: string
+  GEMINI_API_KEY: string
   WORKSHOP_TOKENS: string
   GOOGLE_CLIENT_ID: string
   GOOGLE_CLIENT_SECRET: string
@@ -22,7 +24,16 @@ interface AnthropicResponse {
 
 interface OpenAIResponse {
   choices?: Array<{ message?: { content?: string } }>
-  usage?: { total_tokens?: number }
+  usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number }
+}
+
+interface GeminiResponse {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+  usageMetadata?: {
+    totalTokenCount?: number
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+  }
 }
 
 interface GoogleTokenResponse {
@@ -89,6 +100,12 @@ const MODEL_PRICES: Record<string, number> = {
   'gpt-4o': 5.0,
   'claude-haiku-4-5': 1.0,
   'claude-sonnet-4-6': 5.0,
+  'deepseek-v4-flash': 0.28,
+  'deepseek-v4-pro': 0.87,
+  'deepseek-chat': 0.28,
+  'deepseek-reasoner': 0.28,
+  'gemini-1.5-flash': 0.2,
+  'gemini-1.5-pro': 3.5,
 }
 
 const CORS = {
@@ -154,6 +171,8 @@ async function handleLLM(req: Request, env: Env): Promise<Response> {
 
   const body = (await req.json()) as { model: string; system: string; user: string }
   const isClaude = body.model.startsWith('claude')
+  const isDeepSeek = body.model.startsWith('deepseek')
+  const isGemini = body.model.startsWith('gemini')
 
   let upstream: Response
   if (isClaude) {
@@ -171,6 +190,44 @@ async function handleLLM(req: Request, env: Env): Promise<Response> {
         messages: [{ role: 'user', content: body.user }],
       }),
     })
+  } else if (isDeepSeek) {
+    if (!env.DEEPSEEK_API_KEY) return errResp('DeepSeek key not configured on proxy', 500)
+    upstream = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: body.model,
+        messages: [
+          { role: 'system', content: body.system },
+          { role: 'user', content: body.user },
+        ],
+      }),
+    })
+  } else if (isGemini) {
+    if (!env.GEMINI_API_KEY) return errResp('Gemini key not configured on proxy', 500)
+    upstream = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(body.model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: body.system }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: body.user }],
+            },
+          ],
+        }),
+      },
+    )
   } else {
     upstream = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -199,10 +256,19 @@ async function handleLLM(req: Request, env: Env): Promise<Response> {
     const data = (await upstream.json()) as AnthropicResponse
     text = data.content?.[0]?.text || ''
     toks = (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0)
+  } else if (isGemini) {
+    const data = (await upstream.json()) as GeminiResponse
+    text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
+    toks =
+      data.usageMetadata?.totalTokenCount ||
+      (data.usageMetadata?.promptTokenCount || 0) +
+        (data.usageMetadata?.candidatesTokenCount || 0)
   } else {
     const data = (await upstream.json()) as OpenAIResponse
     text = data.choices?.[0]?.message?.content || ''
-    toks = data.usage?.total_tokens || 0
+    toks =
+      data.usage?.total_tokens ||
+      (data.usage?.prompt_tokens || 0) + (data.usage?.completion_tokens || 0)
   }
 
   const price = MODEL_PRICES[body.model] ?? 1.0

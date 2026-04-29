@@ -112,6 +112,12 @@ export function Inspector() {
                 <option value="gpt-4o">gpt-4o (smart, pricey)</option>
                 <option value="claude-haiku-4-5">claude-haiku-4-5</option>
                 <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+                <option value="deepseek-chat">deepseek-chat (deprecated)</option>
+                <option value="deepseek-reasoner">deepseek-reasoner (deprecated)</option>
+                <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+                <option value="gemini-1.5-pro">gemini-1.5-pro</option>
               </select>
             </Field>
             <Field label="System Prompt · the agent's job description">
@@ -184,6 +190,12 @@ export function Inspector() {
                 <option value="gpt-4o">gpt-4o (smart, pricey)</option>
                 <option value="claude-haiku-4-5">claude-haiku-4-5</option>
                 <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+                <option value="deepseek-chat">deepseek-chat (deprecated)</option>
+                <option value="deepseek-reasoner">deepseek-reasoner (deprecated)</option>
+                <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+                <option value="gemini-1.5-pro">gemini-1.5-pro</option>
               </select>
             </Field>
             <Field label="Routes · comma separated">
