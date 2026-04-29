@@ -6,10 +6,16 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "PORT=51234 node index.js"
+    "dev": "PORT=51234 node index.js",
+    "build:bundle": "esbuild index.js --bundle --platform=node --format=cjs --target=node20 --outfile=dist/sidecar-bundle.cjs",
+    "build:win": "npm run build:bundle && pkg dist/sidecar-bundle.cjs --targets node18-win-x64 --output dist/whatsapp-sidecar.exe"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.0",
     "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.3",
+    "pkg": "^5.8.1"
   }
 }

@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run build:web",
+    "build:web": "tsc && vite build",
+    "build:sidecar": "node scripts/build-whatsapp-sidecar.mjs",
+    "build:tauri": "npm run build:web && npm run build:sidecar",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "node scripts/run-tauri.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": [
+      "whatsapp-node.exe",
+      "whatsapp-sidecar.cjs",
+      "whatsapp-sidecar.exe",
+      "sidecars/whatsapp/dist/whatsapp-sidecar.exe"
+    ]
+  }
+}

@@ -1,16 +1,30 @@
 // Wraps Baileys (WhatsApp Web reverse-engineered protocol) behind a small
 // localhost HTTP API that the Tauri main process calls.
 
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  fetchLatestBaileysVersion,
-  DisconnectReason,
-} = require('@whiskeysockets/baileys')
 const express = require('express')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
+const nodeCrypto = require('crypto')
+
+// pkg's embedded Node runtime may not expose Web Crypto by default.
+if (!globalThis.crypto && nodeCrypto.webcrypto) {
+  globalThis.crypto = nodeCrypto.webcrypto
+}
+
+let makeWASocket
+let useMultiFileAuthState
+let fetchLatestBaileysVersion
+let DisconnectReason
+
+async function ensureBaileysLoaded() {
+  if (makeWASocket) return
+  const mod = await import('@whiskeysockets/baileys')
+  makeWASocket = mod.default
+  useMultiFileAuthState = mod.useMultiFileAuthState
+  fetchLatestBaileysVersion = mod.fetchLatestBaileysVersion
+  DisconnectReason = mod.DisconnectReason
+}
 
 const PORT = parseInt(process.env.PORT || '51234', 10)
 const AUTH_DIR =
@@ -28,6 +42,7 @@ const inbox = [] // {jid, fromMe, text, timestamp, messageId, pushName}
 const sentByUs = new Set()
 
 async function start() {
+  await ensureBaileysLoaded()
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   const { version } = await fetchLatestBaileysVersion()
 

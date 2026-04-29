@@ -6,9 +6,256 @@ mod llm;
 mod telegram;
 mod whatsapp;
 
+use reqwest::Client;
+use std::fs;
+use std::path::PathBuf;
+use std::process;
+use std::process::Command;
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::time::sleep;
+
+const DEFAULT_WHATSAPP_PORT: u16 = 51234;
+
+fn whatsapp_port() -> u16 {
+    std::env::var("WHATSAPP_SIDECAR_PORT")
+        .ok()
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(DEFAULT_WHATSAPP_PORT)
+}
+
+async fn sidecar_healthy(port: u16) -> bool {
+    let url = format!("http://127.0.0.1:{}/status", port);
+    match Client::new()
+        .get(url)
+        .timeout(Duration::from_millis(800))
+        .send()
+        .await
+    {
+        Ok(res) => res.status().is_success(),
+        Err(_) => false,
+    }
+}
+
+fn spawn_sidecar_exe(exe_path: &PathBuf, port: u16) -> Result<(), String> {
+    let mut cmd = Command::new(exe_path);
+    cmd.env("PORT", port.to_string());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW so release app doesn't flash a console.
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to spawn {}: {}", exe_path.display(), e))
+}
+
+fn spawn_sidecar_with_node(node_path: &PathBuf, script_path: &PathBuf, port: u16) -> Result<(), String> {
+    let mut cmd = Command::new(node_path);
+    cmd.arg(script_path).env("PORT", port.to_string());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    cmd.spawn().map(|_| ()).map_err(|e| {
+        format!(
+            "failed to spawn node sidecar {} {}: {}",
+            node_path.display(),
+            script_path.display(),
+            e
+        )
+    })
+}
+
+fn stage_runtime_sidecar_files(node_src: &PathBuf, script_src: &PathBuf) -> Result<(PathBuf, PathBuf), String> {
+    let base = std::env::temp_dir().join("AgentCanvas").join("whatsapp-runtime");
+    fs::create_dir_all(&base)
+        .map_err(|e| format!("failed to create runtime dir {}: {}", base.display(), e))?;
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let pid = process::id();
+
+    let node_dst = base.join(format!("whatsapp-node-{}-{}.exe", pid, stamp));
+    let script_dst = base.join(format!("whatsapp-sidecar-{}-{}.cjs", pid, stamp));
+
+    fs::copy(node_src, &node_dst).map_err(|e| {
+        format!(
+            "failed to copy node runtime {} -> {}: {}",
+            node_src.display(),
+            node_dst.display(),
+            e
+        )
+    })?;
+    fs::copy(script_src, &script_dst).map_err(|e| {
+        format!(
+            "failed to copy sidecar script {} -> {}: {}",
+            script_src.display(),
+            script_dst.display(),
+            e
+        )
+    })?;
+
+    Ok((node_dst, script_dst))
+}
+
+fn candidate_sidecar_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            paths.push(dir.join("whatsapp-sidecar.exe"));
+            paths.push(dir.join("resources").join("whatsapp-sidecar.exe"));
+            paths.push(
+                dir.join("resources")
+                    .join("sidecars")
+                    .join("whatsapp")
+                    .join("dist")
+                    .join("whatsapp-sidecar.exe"),
+            );
+        }
+    }
+
+    paths
+}
+
+fn candidate_node_sidecar_pairs() -> Vec<(PathBuf, PathBuf)> {
+    let mut pairs = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            pairs.push((
+                dir.join("whatsapp-node.exe"),
+                dir.join("whatsapp-sidecar.cjs"),
+            ));
+            pairs.push((
+                dir.join("resources").join("whatsapp-node.exe"),
+                dir.join("resources").join("whatsapp-sidecar.cjs"),
+            ));
+        }
+    }
+    pairs
+}
+
+fn try_spawn_dev_node_sidecar(port: u16) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    {
+        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("sidecars")
+            .join("whatsapp")
+            .join("index.js");
+        if !script.exists() {
+            return Err(format!("dev sidecar script not found: {}", script.display()));
+        }
+
+        let mut cmd = Command::new("node");
+        cmd.arg(script)
+            .env("PORT", port.to_string())
+            .current_dir(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("sidecars")
+                    .join("whatsapp"),
+            );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+
+        return cmd
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to spawn dev node sidecar: {}", e));
+    }
+
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = port;
+        Err("dev node sidecar fallback disabled in release".to_string())
+    }
+}
+
+async fn ensure_whatsapp_sidecar_started() {
+    let port = whatsapp_port();
+    if sidecar_healthy(port).await {
+        return;
+    }
+
+    // 1) Preferred: bundled Node runtime + bundled sidecar script.
+    for (node_path, script_path) in candidate_node_sidecar_pairs() {
+        if node_path.exists() && script_path.exists() {
+            let staged = stage_runtime_sidecar_files(&node_path, &script_path);
+            let (run_node, run_script) = match staged {
+                Ok(pair) => pair,
+                Err(e) => {
+                    eprintln!("[whatsapp-sidecar] {}", e);
+                    continue;
+                }
+            };
+
+            if let Err(e) = spawn_sidecar_with_node(&run_node, &run_script, port) {
+                eprintln!("[whatsapp-sidecar] {}", e);
+            } else {
+                sleep(Duration::from_millis(900)).await;
+                if sidecar_healthy(port).await {
+                    eprintln!(
+                        "[whatsapp-sidecar] started via staged runtime {} {}",
+                        run_node.display(),
+                        run_script.display()
+                    );
+                    return;
+                }
+            }
+        }
+    }
+
+    // 2) Fallback: bundled sidecar executable in installer/runtime layout.
+    for p in candidate_sidecar_paths() {
+        if p.exists() {
+            if let Err(e) = spawn_sidecar_exe(&p, port) {
+                eprintln!("[whatsapp-sidecar] {}", e);
+            } else {
+                sleep(Duration::from_millis(900)).await;
+                if sidecar_healthy(port).await {
+                    eprintln!("[whatsapp-sidecar] started from {}", p.display());
+                    return;
+                }
+            }
+        }
+    }
+
+    // 3) Dev fallback: `node sidecars/whatsapp/index.js`
+    if let Err(e) = try_spawn_dev_node_sidecar(port) {
+        eprintln!("[whatsapp-sidecar] startup failed: {}", e);
+        return;
+    }
+
+    sleep(Duration::from_millis(900)).await;
+    if !sidecar_healthy(port).await {
+        eprintln!(
+            "[whatsapp-sidecar] spawned fallback process but health check still failed on {}",
+            port
+        );
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .setup(|_app| {
+            tauri::async_runtime::spawn(async move {
+                ensure_whatsapp_sidecar_started().await;
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             google::google_oauth_start,
             google::google_oauth_status,
