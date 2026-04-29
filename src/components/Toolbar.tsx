@@ -27,6 +27,36 @@ import {
   WhatsAppStatus,
 } from '../messagingApi'
 import { QRCodeSVG } from 'qrcode.react'
+import { FlowEdge, FlowNode } from '../types'
+
+interface WorkflowFile {
+  app: 'agentcanvas'
+  version: 1
+  savedAt: string
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+}
+
+function toWorkflowPayload(raw: unknown): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  const obj = raw as Record<string, unknown>
+  const nodes = obj?.nodes
+  const edges = obj?.edges
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) {
+    throw new Error('Invalid workflow file: expected { nodes: [], edges: [] }')
+  }
+  return {
+    nodes: nodes as FlowNode[],
+    edges: edges as FlowEdge[],
+  }
+}
+
+function makeWorkflowFilename(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `agentcanvas-workflow-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(
+    now.getDate(),
+  )}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`
+}
 
 export function Toolbar() {
   const { isRunning, settings, updateSettings, nodes, edges, loadWorkflow } = useStore()
@@ -71,13 +101,26 @@ export function Toolbar() {
   }
 
   const handleExport = () => {
-    const blob = new Blob([JSON.stringify({ nodes, edges }, null, 2)], {
+    if (!nodes.length) {
+      alert('Current canvas is empty. Add nodes first, or export anyway after loading a workflow.')
+      return
+    }
+
+    const payload: WorkflowFile = {
+      app: 'agentcanvas',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      nodes,
+      edges,
+    }
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `workflow-${Date.now()}.json`
+    a.download = makeWorkflowFilename()
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -89,9 +132,17 @@ export function Toolbar() {
     inp.onchange = async () => {
       const f = inp.files?.[0]
       if (!f) return
-      const text = await f.text()
-      const data = JSON.parse(text)
-      loadWorkflow(data.nodes, data.edges)
+
+      try {
+        const text = await f.text()
+        const raw = JSON.parse(text) as unknown
+        const data = toWorkflowPayload(raw)
+        loadWorkflow(data.nodes, data.edges)
+        alert(`Workflow loaded: ${f.name}`)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Unknown parse error'
+        alert(`Failed to import workflow: ${msg}`)
+      }
     }
     inp.click()
   }

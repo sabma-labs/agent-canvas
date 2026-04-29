@@ -1,12 +1,34 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Sidebar } from './components/Sidebar'
 import { Inspector } from './components/Inspector'
 import { Toolbar } from './components/Toolbar'
 import { Canvas, GateModal } from './components/Canvas'
+import { FlowEdge, FlowNode } from './types'
 import { useStore } from './store'
 
+const WORKFLOW_CACHE_KEY = 'agentcanvas_workflow_v1'
+
+function parseWorkflowFromStorage(raw: string | null):
+  | { nodes: FlowNode[]; edges: FlowEdge[] }
+  | null {
+  if (!raw) return null
+  try {
+    const data = JSON.parse(raw) as { nodes?: unknown; edges?: unknown }
+    if (Array.isArray(data.nodes) && Array.isArray(data.edges)) {
+      return {
+        nodes: data.nodes as FlowNode[],
+        edges: data.edges as FlowEdge[],
+      }
+    }
+  } catch {
+    // Ignore malformed cache and start fresh.
+  }
+  return null
+}
+
 export default function App() {
-  const { loadWorkflow } = useStore()
+  const { loadWorkflow, nodes, edges } = useStore()
+  const [restored, setRestored] = useState(false)
 
   // Load workflow from URL hash when present.
   useEffect(() => {
@@ -15,13 +37,32 @@ export default function App() {
       try {
         const data = JSON.parse(decodeURIComponent(atob(hash.slice(3))))
         loadWorkflow(data.nodes, data.edges)
+        setRestored(true)
         return
       } catch (e) {
         console.error('Failed to load from URL:', e)
       }
     }
+
+    const cached = parseWorkflowFromStorage(localStorage.getItem(WORKFLOW_CACHE_KEY))
+    if (cached) {
+      loadWorkflow(cached.nodes, cached.edges)
+    }
+    setRestored(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!restored) return
+    try {
+      localStorage.setItem(
+        WORKFLOW_CACHE_KEY,
+        JSON.stringify({ nodes, edges }),
+      )
+    } catch (e) {
+      console.warn('Failed to cache workflow locally:', e)
+    }
+  }, [nodes, edges, restored])
 
   return (
     <div className="flex h-screen w-screen bg-canvas-bg text-zinc-800">
