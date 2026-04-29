@@ -4,12 +4,11 @@ import { Inspector } from './components/Inspector'
 import { Toolbar } from './components/Toolbar'
 import { Canvas, GateModal } from './components/Canvas'
 import { useStore } from './store'
-import { TEMPLATES } from './templates'
 
 export default function App() {
-  const { loadWorkflow, nodes } = useStore()
+  const { loadWorkflow } = useStore()
 
-  // Load from URL hash or default to first template
+  // Load workflow from URL hash when present.
   useEffect(() => {
     const hash = window.location.hash
     if (hash.startsWith('#w=')) {
@@ -20,14 +19,6 @@ export default function App() {
       } catch (e) {
         console.error('Failed to load from URL:', e)
       }
-    }
-    // Default: load the first template so there's something to play with
-    if (nodes.length === 0) {
-      const t = TEMPLATES[0]
-      loadWorkflow(
-        t.nodes.map((n) => ({ ...n })),
-        t.edges.map((e) => ({ ...e })),
-      )
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
