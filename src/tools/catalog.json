@@ -114,10 +114,10 @@
     "paletteLabel": "Telegram Send",
     "defaultNodeLabel": "Telegram Send",
     "subtitle": "TELEGRAM · SEND",
-    "inputHint": "JSON {chatId, text, parseMode?, replyToMessageId?}",
+    "inputHint": "Plain text OR JSON {chatId, text, parseMode?, replyToMessageId?}",
     "icon": "send",
     "color": "#0088cc",
-    "supportsParamsEditor": false
+    "supportsParamsEditor": true
   },
   {
     "id": "telegram_get_updates",

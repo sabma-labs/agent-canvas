@@ -19,6 +19,12 @@ import {
 } from './messagingApi'
 import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
 
+type TelegramChatId = string | number
+
+function toTelegramChatId(value: unknown): TelegramChatId | null {
+  return typeof value === 'string' || typeof value === 'number' ? value : null
+}
+
 function parseJsonInput(input: string, errMsg: string, optional = false): any {
   let s = (input || '').trim()
   // Strip markdown code fences (agents often wrap JSON in ```json ... ```)
@@ -95,6 +101,118 @@ async function buildWhatsAppPayload(
       : textFromInput
 
   return { jid, text }
+}
+
+function findTelegramChatIdInUpdate(update: Record<string, any>): TelegramChatId | null {
+  const candidates = [
+    update?.message?.chat?.id,
+    update?.edited_message?.chat?.id,
+    update?.channel_post?.chat?.id,
+    update?.edited_channel_post?.chat?.id,
+    update?.callback_query?.message?.chat?.id,
+    update?.my_chat_member?.chat?.id,
+    update?.chat_member?.chat?.id,
+  ]
+  for (const c of candidates) {
+    if (typeof c === 'string' || typeof c === 'number') return c
+  }
+  return null
+}
+
+function extractTelegramChatId(updatesRaw: unknown): TelegramChatId | null {
+  if (!updatesRaw) return null
+  if (Array.isArray(updatesRaw)) {
+    for (let i = updatesRaw.length - 1; i >= 0; i -= 1) {
+      const u = updatesRaw[i]
+      if (u && typeof u === 'object') {
+        const id = findTelegramChatIdInUpdate(u as Record<string, any>)
+        if (id !== null) return id
+      }
+    }
+    return null
+  }
+  if (typeof updatesRaw === 'object') {
+    const obj = updatesRaw as Record<string, unknown>
+    if (Array.isArray(obj.result)) return extractTelegramChatId(obj.result)
+    return findTelegramChatIdInUpdate(obj as Record<string, any>)
+  }
+  return null
+}
+
+async function buildTelegramSendPayload(
+  input: string,
+  params: Record<string, unknown>,
+): Promise<{
+  chatId: TelegramChatId
+  text: string
+  parseMode?: 'Markdown' | 'HTML' | 'MarkdownV2'
+  replyToMessageId?: number
+}> {
+  const parsed = parseJsonInput(input, '', true)
+  const obj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+
+  const chatIdFromParams = toTelegramChatId(params.chatId)
+  const chatIdFromInput = toTelegramChatId(obj?.chatId ?? obj?.chat_id)
+  const chatIdFromUpdates = extractTelegramChatId(parsed)
+
+  let chatId: TelegramChatId | null = chatIdFromParams || chatIdFromInput || chatIdFromUpdates
+  const autoDetect =
+    typeof params.autoDetectChatId === 'boolean'
+      ? (params.autoDetectChatId as boolean)
+      : true
+  if (!chatId && autoDetect) {
+    try {
+      const updates = await telegramGetUpdates({ limit: 10, timeout: 0 })
+      chatId = extractTelegramChatId(updates)
+    } catch {
+      // Keep user-facing error below if no chatId can be resolved.
+    }
+  }
+  if (!chatId) {
+    throw new Error(
+      'telegram_send_message needs chatId. Set Tool Params chatId, pass JSON {chatId, text}, or interact with your bot first so chatId can be auto-detected from updates.',
+    )
+  }
+
+  const textFromInput = typeof obj?.text === 'string' ? obj.text : input.trim()
+  if (!textFromInput) {
+    throw new Error('telegram_send_message got empty text')
+  }
+
+  const configuredMax =
+    typeof params.maxChars === 'number' && params.maxChars > 0
+      ? Math.floor(params.maxChars)
+      : 4096
+  const maxChars = Math.min(configuredMax, 4096)
+  const text = textFromInput.length > maxChars ? textFromInput.slice(0, maxChars) : textFromInput
+
+  const parseModeFromParams =
+    params.parseMode === 'Markdown' ||
+    params.parseMode === 'HTML' ||
+    params.parseMode === 'MarkdownV2'
+      ? (params.parseMode as 'Markdown' | 'HTML' | 'MarkdownV2')
+      : undefined
+  const parseModeFromInput =
+    obj?.parseMode === 'Markdown' ||
+    obj?.parseMode === 'HTML' ||
+    obj?.parseMode === 'MarkdownV2'
+      ? (obj.parseMode as 'Markdown' | 'HTML' | 'MarkdownV2')
+      : undefined
+
+  const replyFromParams =
+    typeof params.replyToMessageId === 'number' ? params.replyToMessageId : undefined
+  const replyFromInput =
+    typeof obj?.replyToMessageId === 'number' ? obj.replyToMessageId : undefined
+
+  return {
+    chatId,
+    text,
+    parseMode: parseModeFromParams || parseModeFromInput,
+    replyToMessageId: replyFromParams ?? replyFromInput,
+  }
 }
 
 function getInputs(node: FlowNode, edges: FlowEdge[], nodes: FlowNode[]): string {
@@ -282,10 +400,7 @@ async function executeNode(node: FlowNode): Promise<void> {
         }
 
         case 'telegram_send_message': {
-          const p = parseJsonInput(
-            input,
-            'telegram_send_message requires JSON {chatId, text, parseMode?, replyToMessageId?}',
-          )
+          const p = await buildTelegramSendPayload(input, params)
           outRaw = await telegramSendMessage(p)
           break
         }

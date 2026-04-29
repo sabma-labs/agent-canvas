@@ -22,7 +22,8 @@ if (isBuild && isWindows) {
 const res = spawnSync(tauriBin, finalArgs, {
   cwd: root,
   stdio: 'inherit',
-  shell: false,
+  // On Windows, .cmd files must be launched through a shell.
+  shell: isWindows,
 })
 
 if (res.error) {

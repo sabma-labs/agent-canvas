@@ -376,6 +376,75 @@ function ToolParamsEditor({
     )
   }
 
+  if (toolType === 'telegram_send_message') {
+    const chatId =
+      typeof params.chatId === 'string' || typeof params.chatId === 'number'
+        ? String(params.chatId)
+        : ''
+    const parseMode =
+      params.parseMode === 'Markdown' ||
+      params.parseMode === 'HTML' ||
+      params.parseMode === 'MarkdownV2'
+        ? (params.parseMode as 'Markdown' | 'HTML' | 'MarkdownV2')
+        : ''
+    const maxChars = typeof params.maxChars === 'number' ? params.maxChars : 4096
+    const autoDetect =
+      typeof params.autoDetectChatId === 'boolean'
+        ? (params.autoDetectChatId as boolean)
+        : true
+
+    return (
+      <>
+        <Field label="Fixed Chat ID (optional)">
+          <input
+            className={inputCls}
+            value={chatId}
+            placeholder="e.g. 123456789 or @channelusername"
+            onChange={(e) => onChange({ ...params, chatId: e.target.value })}
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-xs text-zinc-700">
+          <input
+            type="checkbox"
+            checked={autoDetect}
+            onChange={(e) => onChange({ ...params, autoDetectChatId: e.target.checked })}
+          />
+          Auto-detect chat ID from latest Telegram updates
+        </label>
+        <Field label="Parse Mode (optional)">
+          <select
+            className={inputCls}
+            value={parseMode}
+            onChange={(e) =>
+              onChange({
+                ...params,
+                parseMode: e.target.value || undefined,
+              })
+            }
+          >
+            <option value="">None</option>
+            <option value="Markdown">Markdown</option>
+            <option value="HTML">HTML</option>
+            <option value="MarkdownV2">MarkdownV2</option>
+          </select>
+        </Field>
+        <Field label="Max Chars (default 4096)">
+          <input
+            type="number"
+            className={inputCls}
+            value={maxChars}
+            onChange={(e) =>
+              onChange({
+                ...params,
+                maxChars: e.target.value ? Number(e.target.value) : 4096,
+              })
+            }
+          />
+        </Field>
+      </>
+    )
+  }
+
   return null
 }
 
