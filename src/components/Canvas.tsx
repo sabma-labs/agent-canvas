@@ -11,23 +11,7 @@ import {
 } from '@xyflow/react'
 import { useStore } from '../store'
 import { FlowNodeData, NodeKind, ToolType } from '../types'
-
-const TOOL_LABELS: Record<ToolType, string> = {
-  web_search: 'Web Search',
-  url_fetch: 'URL Fetch',
-  gmail_search: 'Gmail Search',
-  gmail_get: 'Gmail Get',
-  gmail_draft: 'Gmail Draft',
-  gmail_labels_create: 'Create Label',
-  gmail_labels_modify: 'Modify Labels',
-  calendar_events_list: 'Calendar List',
-  calendar_events_create: 'Calendar Create',
-  telegram_send_message: 'Telegram Send',
-  telegram_get_updates: 'Telegram Updates',
-  telegram_send_photo: 'Telegram Photo',
-  whatsapp_send_message: 'WhatsApp Send',
-  whatsapp_get_inbox: 'WhatsApp Inbox',
-}
+import { getToolLabel } from '../tools'
 import { InputNode } from './nodes/InputNode'
 import { AgentNode } from './nodes/AgentNode'
 import {
@@ -80,7 +64,11 @@ function CanvasInner() {
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
       const overrides: Partial<FlowNodeData> | undefined =
         kind === 'tool' && toolType
-          ? ({ toolType, label: TOOL_LABELS[toolType], params: {} } as Partial<FlowNodeData>)
+          ? ({
+              toolType,
+              label: getToolLabel(toolType),
+              params: {},
+            } as Partial<FlowNodeData>)
           : undefined
       addNode(kind, position, overrides)
     },

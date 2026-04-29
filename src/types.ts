@@ -11,21 +11,9 @@ export type NodeKind =
   | 'gate'
   | 'output'
 
-export type ToolType =
-  | 'web_search'
-  | 'url_fetch'
-  | 'gmail_search'
-  | 'gmail_get'
-  | 'gmail_draft'
-  | 'gmail_labels_create'
-  | 'gmail_labels_modify'
-  | 'calendar_events_list'
-  | 'calendar_events_create'
-  | 'telegram_send_message'
-  | 'telegram_get_updates'
-  | 'telegram_send_photo'
-  | 'whatsapp_send_message'
-  | 'whatsapp_get_inbox'
+// Tool IDs are loaded from src/tools/catalog.json at runtime.
+// Keep this open to allow adding tools via config without touching this file.
+export type ToolType = string
 
 export interface BaseNodeData {
   label: string

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useStore } from '../store'
 import { FlowNodeData, NodeKind, ToolType } from '../types'
+import { TOOL_LIST, ToolDefinition } from '../tools'
 
 interface PaletteItem {
   kind: NodeKind
@@ -36,49 +37,34 @@ const STRUCTURE: PaletteItem[] = [
   { kind: 'output', label: 'Output', icon: <FileText size={14} />, color: '#64748b' },
 ]
 
-// Three tool families. Specific sub-type is configurable in the Inspector.
-const TOOLS: PaletteItem[] = [
-  {
-    kind: 'tool',
-    toolType: 'web_search',
-    defaultLabel: 'Web',
-    label: 'Web · Search / Fetch',
-    icon: <Globe size={14} />,
-    color: '#06b6d4',
-  },
-  {
-    kind: 'tool',
-    toolType: 'gmail_search',
-    defaultLabel: 'Gmail',
-    label: 'Gmail · Search / Get / Draft',
-    icon: <Mail size={14} />,
-    color: '#0891b2',
-  },
-  {
-    kind: 'tool',
-    toolType: 'calendar_events_create',
-    defaultLabel: 'Calendar',
-    label: 'Calendar · List / Create',
-    icon: <Calendar size={14} />,
-    color: '#0e7490',
-  },
-  {
-    kind: 'tool',
-    toolType: 'telegram_send_message',
-    defaultLabel: 'Telegram',
-    label: 'Telegram · Send / Updates',
-    icon: <Send size={14} />,
-    color: '#0088cc',
-  },
-  {
-    kind: 'tool',
-    toolType: 'whatsapp_send_message',
-    defaultLabel: 'WhatsApp',
-    label: 'WhatsApp · Send / Inbox',
-    icon: <MessageCircle size={14} />,
-    color: '#25d366',
-  },
-]
+function iconForTool(def: ToolDefinition): React.ReactNode {
+  switch (def.icon) {
+    case 'globe':
+      return <Globe size={14} />
+    case 'mail':
+      return <Mail size={14} />
+    case 'calendar':
+      return <Calendar size={14} />
+    case 'send':
+      return <Send size={14} />
+    case 'message_circle':
+      return <MessageCircle size={14} />
+    default:
+      return <Wrench size={14} />
+  }
+}
+
+// Keep the sidebar compact by showing one default entry per tool family.
+const TOOLS: PaletteItem[] = Array.from(
+  new Map(TOOL_LIST.map((t) => [t.family, t])).values(),
+).map((t) => ({
+  kind: 'tool',
+  toolType: t.id,
+  defaultLabel: t.defaultNodeLabel,
+  label: t.family,
+  icon: iconForTool(t),
+  color: t.color,
+}))
 
 const ALL: PaletteItem[] = [...STRUCTURE, ...TOOLS]
 

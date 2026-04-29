@@ -3,36 +3,19 @@ import { Wrench, GitFork, Split, Shield, FileText } from 'lucide-react'
 import { NodeShell } from './NodeShell'
 import {
   ToolNodeData,
-  ToolType,
   ParallelNodeData,
   RouterNodeData,
   GateNodeData,
   OutputNodeData,
 } from '../../types'
-
-const TOOL_SUBTITLES: Record<ToolType, string> = {
-  web_search: 'WEB SEARCH',
-  url_fetch: 'URL FETCH',
-  gmail_search: 'GMAIL · SEARCH',
-  gmail_get: 'GMAIL · GET',
-  gmail_draft: 'GMAIL · DRAFT',
-  gmail_labels_create: 'GMAIL · LABEL+',
-  gmail_labels_modify: 'GMAIL · LABEL ±',
-  calendar_events_list: 'CALENDAR · LIST',
-  calendar_events_create: 'CALENDAR · CREATE',
-  telegram_send_message: 'TELEGRAM · SEND',
-  telegram_get_updates: 'TELEGRAM · UPDATES',
-  telegram_send_photo: 'TELEGRAM · PHOTO',
-  whatsapp_send_message: 'WHATSAPP · SEND',
-  whatsapp_get_inbox: 'WHATSAPP · INBOX',
-}
+import { getToolSubtitle } from '../../tools'
 
 export function ToolNode({ data: d, selected }: NodeProps<Node<ToolNodeData>>) {
   return (
     <NodeShell
       icon={<Wrench size={14} />}
       title={d.label}
-      subtitle={TOOL_SUBTITLES[d.toolType] || String(d.toolType).toUpperCase()}
+      subtitle={getToolSubtitle(d.toolType)}
       state={d.state}
       selected={selected}
       accent="#06b6d4"

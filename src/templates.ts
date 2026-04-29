@@ -1,4 +1,5 @@
 import { FlowNode, FlowEdge } from './types'
+import { TOOL_IDS } from './tools'
 
 export interface Template {
   id: string
@@ -172,7 +173,7 @@ export const TEMPLATES: Template[] = [
       }),
       mk('fetch-jd', 'tool', 340, 140, {
         label: 'Fetch JD',
-        toolType: 'url_fetch',
+        toolType: TOOL_IDS.url_fetch,
       }),
       mk('extract-jd', 'agent', 620, 140, {
         label: 'JD Extractor',
@@ -234,7 +235,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('fetch', 'tool', 340, 240, {
         label: 'Fetch Page',
-        toolType: 'url_fetch',
+        toolType: TOOL_IDS.url_fetch,
       }),
       mk('copy', 'agent', 620, 80, {
         label: 'Copy Reviewer',
@@ -290,9 +291,18 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       mk('in-c1', 'input', 80, 80, { label: 'Competitor 1', value: 'Notion' }),
       mk('in-c2', 'input', 80, 240, { label: 'Competitor 2', value: 'Linear' }),
       mk('in-c3', 'input', 80, 400, { label: 'Competitor 3', value: 'Figma' }),
-      mk('search1', 'tool', 320, 80, { label: 'Search 1', toolType: 'web_search' }),
-      mk('search2', 'tool', 320, 240, { label: 'Search 2', toolType: 'web_search' }),
-      mk('search3', 'tool', 320, 400, { label: 'Search 3', toolType: 'web_search' }),
+      mk('search1', 'tool', 320, 80, {
+        label: 'Search 1',
+        toolType: TOOL_IDS.web_search,
+      }),
+      mk('search2', 'tool', 320, 240, {
+        label: 'Search 2',
+        toolType: TOOL_IDS.web_search,
+      }),
+      mk('search3', 'tool', 320, 400, {
+        label: 'Search 3',
+        toolType: TOOL_IDS.web_search,
+      }),
       mk('research1', 'agent', 580, 80, {
         label: 'Researcher 1',
         role: 'Competitor Analyst',
@@ -353,7 +363,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('search', 'tool', 320, 300, {
         label: 'Search Inbox',
-        toolType: 'gmail_search',
+        toolType: TOOL_IDS.gmail_search,
         params: { maxResults: 5 },
       }),
       mk('pick', 'agent', 540, 300, {
@@ -366,7 +376,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('get', 'tool', 760, 300, {
         label: 'Fetch Email',
-        toolType: 'gmail_get',
+        toolType: TOOL_IDS.gmail_get,
         params: {},
       }),
       mk('router', 'router', 1000, 300, {
@@ -396,7 +406,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('cal_create', 'tool', 1540, 80, {
         label: 'Create Event',
-        toolType: 'calendar_events_create',
+        toolType: TOOL_IDS.calendar_events_create,
         params: {},
       }),
       mk('cal_out', 'output', 1820, 80, { label: 'Event Created' }),
@@ -417,7 +427,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('cs_draft', 'tool', 1540, 240, {
         label: 'Save Draft',
-        toolType: 'gmail_draft',
+        toolType: TOOL_IDS.gmail_draft,
         params: {},
       }),
       mk('cs_out', 'output', 1820, 240, { label: 'CS Draft Saved' }),
@@ -435,7 +445,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('reply_draft', 'tool', 1540, 400, {
         label: 'Save Draft Reply',
-        toolType: 'gmail_draft',
+        toolType: TOOL_IDS.gmail_draft,
         params: {},
       }),
       mk('reply_out', 'output', 1820, 400, { label: 'Reply Draft Saved' }),
@@ -476,7 +486,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('inbox', 'tool', 320, 280, {
         label: 'Pull WhatsApp Inbox',
-        toolType: 'whatsapp_get_inbox',
+        toolType: TOOL_IDS.whatsapp_get_inbox,
         params: {},
       }),
       mk('pick', 'agent', 560, 280, {
@@ -511,7 +521,7 @@ Python, PyTorch, JAX, distributed training, paper writing, experiment design.`,
       }),
       mk('send', 'tool', 1040, 280, {
         label: 'Send Reply',
-        toolType: 'whatsapp_send_message',
+        toolType: TOOL_IDS.whatsapp_send_message,
         params: {},
       }),
       mk('out', 'output', 1280, 280, { label: 'Reply Sent' }),

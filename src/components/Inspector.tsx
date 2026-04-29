@@ -1,23 +1,7 @@
 import { useStore } from '../store'
 import { FlowNodeData, ToolNodeData, ToolType } from '../types'
 import { Trash2 } from 'lucide-react'
-
-const TOOL_INPUT_HINTS: Record<ToolType, string> = {
-  web_search: 'search query',
-  url_fetch: 'URL',
-  gmail_search: 'Gmail search query',
-  gmail_get: 'message ID, or JSON {messageId}',
-  gmail_draft: 'JSON {to, subject, body, threadId?, inReplyTo?}',
-  gmail_labels_create: 'label name',
-  gmail_labels_modify: 'message ID, or JSON {messageId, addLabelNames?, removeLabelNames?}',
-  calendar_events_list: 'JSON {timeMin, timeMax, calendarId?}',
-  calendar_events_create: 'JSON {summary, start, end, attendees?, ...}',
-  telegram_send_message: 'JSON {chatId, text, parseMode?, replyToMessageId?}',
-  telegram_get_updates: 'JSON {offset?, limit?, timeout?} (optional)',
-  telegram_send_photo: 'JSON {chatId, photo, caption?}',
-  whatsapp_send_message: 'JSON {jid, text}',
-  whatsapp_get_inbox: 'JSON {since?, limit?, jid?, includeFromOthers?} (optional)',
-}
+import { getToolInputHint, TOOL_FAMILIES, TOOL_LIST } from '../tools'
 
 function Field({
   label,
@@ -166,52 +150,19 @@ export function Inspector() {
                   } as Partial<FlowNodeData>)
                 }
               >
-                <optgroup label="Web">
-                  <option value="web_search">web_search (DuckDuckGo)</option>
-                  <option value="url_fetch">url_fetch (read any URL)</option>
-                </optgroup>
-                <optgroup label="Gmail (requires Google connection)">
-                  <option value="gmail_search">gmail_search · search messages</option>
-                  <option value="gmail_get">gmail_get · fetch one message</option>
-                  <option value="gmail_draft">gmail_draft · create draft</option>
-                  <option value="gmail_labels_create">
-                    gmail_labels_create · create label
-                  </option>
-                  <option value="gmail_labels_modify">
-                    gmail_labels_modify · add/remove labels
-                  </option>
-                </optgroup>
-                <optgroup label="Calendar (requires Google connection)">
-                  <option value="calendar_events_list">
-                    calendar_events_list · check time range
-                  </option>
-                  <option value="calendar_events_create">
-                    calendar_events_create · create event
-                  </option>
-                </optgroup>
-                <optgroup label="Telegram (requires Bot Token)">
-                  <option value="telegram_send_message">
-                    telegram_send_message
-                  </option>
-                  <option value="telegram_get_updates">
-                    telegram_get_updates
-                  </option>
-                  <option value="telegram_send_photo">
-                    telegram_send_photo
-                  </option>
-                </optgroup>
-                <optgroup label="WhatsApp (requires sidecar + scan)">
-                  <option value="whatsapp_send_message">
-                    whatsapp_send_message
-                  </option>
-                  <option value="whatsapp_get_inbox">
-                    whatsapp_get_inbox
-                  </option>
-                </optgroup>
+                {TOOL_FAMILIES.map((family) => (
+                  <optgroup key={family} label={family}>
+                    {TOOL_LIST.filter((t) => t.family === family).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.optionLabel}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
             </Field>
             <div className="text-[10px] text-zinc-500 italic leading-snug">
-              {TOOL_INPUT_HINTS[(d as ToolNodeData).toolType]}
+              {getToolInputHint((d as ToolNodeData).toolType)}
             </div>
             <ToolParamsEditor
               toolType={(d as ToolNodeData).toolType}

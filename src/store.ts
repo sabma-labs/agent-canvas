@@ -8,6 +8,7 @@ import {
   EdgeChange,
 } from '@xyflow/react'
 import { FlowNode, FlowEdge, NodeKind, FlowNodeData, RunMetrics } from './types'
+import { getToolDefinition } from './tools'
 
 interface Settings {
   apiMode: 'proxy' | 'direct'
@@ -71,7 +72,13 @@ const makeDefaultData = (kind: NodeKind): FlowNodeData => {
         userPromptTemplate: '{{input}}',
       }
     case 'tool':
-      return { ...base, kind, label: 'Web Search', toolType: 'web_search', params: {} }
+      return {
+        ...base,
+        kind,
+        label: getToolDefinition('web_search')?.defaultNodeLabel || 'Web Search',
+        toolType: 'web_search',
+        params: {},
+      }
     case 'parallel':
       return { ...base, kind, label: 'Parallel' }
     case 'router':
