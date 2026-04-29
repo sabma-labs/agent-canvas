@@ -15,6 +15,7 @@ import {
   telegramSendPhoto,
   whatsappSendMessage,
   whatsappGetInbox,
+  whatsappStatus,
 } from './messagingApi'
 import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
 
@@ -43,6 +44,57 @@ function parseJsonInput(input: string, errMsg: string, optional = false): any {
 
 function interpolate(template: string, ctx: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => ctx[key] ?? `{{${key}}}`)
+}
+
+async function buildWhatsAppPayload(
+  input: string,
+  params: Record<string, unknown>,
+): Promise<{ jid: string; text: string }> {
+  const parsed = parseJsonInput(input, '', true)
+  const obj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+
+  const jidFromParams = typeof params.jid === 'string' ? params.jid.trim() : ''
+  const jidFromInput = typeof obj?.jid === 'string' ? obj.jid.trim() : ''
+  const jidFromInbox =
+    Array.isArray(obj?.messages) &&
+    typeof (obj.messages[0] as { jid?: unknown } | undefined)?.jid === 'string'
+      ? ((obj.messages[0] as { jid: string }).jid || '').trim()
+      : ''
+
+  let jid = jidFromParams || jidFromInput || jidFromInbox
+  if (!jid) {
+    try {
+      const status = await whatsappStatus()
+      jid = (status?.user?.id || '').trim()
+    } catch {
+      // Ignore and keep the explicit error below if no jid source can be resolved.
+    }
+  }
+  if (!jid) {
+    throw new Error(
+      'whatsapp_send_message needs a jid. Set Tool Params jid, pass JSON {jid, text}, or connect WhatsApp so self jid can be auto-detected.',
+    )
+  }
+
+  const textFromInput = typeof obj?.text === 'string' ? obj.text : input.trim()
+  if (!textFromInput) {
+    throw new Error('whatsapp_send_message got empty text')
+  }
+
+  const configuredMax =
+    typeof params.maxChars === 'number' && params.maxChars > 0
+      ? Math.floor(params.maxChars)
+      : 280
+  const maxChars = Math.min(configuredMax, 2000)
+  const text =
+    textFromInput.length > maxChars
+      ? textFromInput.slice(0, maxChars)
+      : textFromInput
+
+  return { jid, text }
 }
 
 function getInputs(node: FlowNode, edges: FlowEdge[], nodes: FlowNode[]): string {
@@ -253,10 +305,7 @@ async function executeNode(node: FlowNode): Promise<void> {
         }
 
         case 'whatsapp_send_message': {
-          const p = parseJsonInput(
-            input,
-            'whatsapp_send_message requires JSON {jid, text}',
-          )
+          const p = await buildWhatsAppPayload(input, params)
           outRaw = await whatsappSendMessage(p)
           break
         }

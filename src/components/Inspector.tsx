@@ -346,6 +346,36 @@ function ToolParamsEditor({
     )
   }
 
+  if (toolType === 'whatsapp_send_message') {
+    const jid = typeof params.jid === 'string' ? params.jid : ''
+    const maxChars = typeof params.maxChars === 'number' ? params.maxChars : 280
+    return (
+      <>
+        <Field label="Fixed JID (optional, auto-detect self if blank)">
+          <input
+            className={inputCls}
+            value={jid}
+            placeholder="e.g. 8613800000000@s.whatsapp.net (or leave blank)"
+            onChange={(e) => onChange({ ...params, jid: e.target.value })}
+          />
+        </Field>
+        <Field label="Max Chars (default 280)">
+          <input
+            type="number"
+            className={inputCls}
+            value={maxChars}
+            onChange={(e) =>
+              onChange({
+                ...params,
+                maxChars: e.target.value ? Number(e.target.value) : 280,
+              })
+            }
+          />
+        </Field>
+      </>
+    )
+  }
+
   return null
 }
 
