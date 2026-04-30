@@ -424,6 +424,13 @@ export function Toolbar() {
 
         <div className="flex-1" />
 
+        <div
+          className="hidden md:flex items-center rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-700"
+          title="Internal software for the AI_Native Founder Bootcamp. Distribution prohibited."
+        >
+          Internal Use Only
+        </div>
+
         <button
           onClick={handleImport}
           className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
@@ -577,6 +584,25 @@ export function Toolbar() {
                   </div>
                   <div className="border-t border-canvas-border pt-4">
                     <WhatsAppPanel />
+                  </div>
+                  <div className="border-t border-canvas-border pt-4 space-y-2">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Legal Notice
+                    </div>
+                    <div className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-[11px] leading-relaxed text-zinc-700">
+                      <div className="font-semibold text-zinc-800">
+                        Internal Use Only · AI-Native Founder Bootcamp
+                      </div>
+                      <div className="mt-1">
+                        AgentCanvas is proprietary software developed by the Surrey Academy for Blockchain and Metaverse Applications, University of Surrey.
+                      </div>
+                      <div>
+                        Authors: Joe, Tao.
+                      </div>
+                      <div>
+                        This software is for internal use only. Distribution, external sharing, or republication is strictly prohibited.
+                      </div>
+                    </div>
                   </div>
               </>
             </div>
