@@ -65,16 +65,25 @@ export default function App() {
   }, [nodes, edges, restored])
 
   return (
-    <div className="flex h-screen w-screen bg-canvas-bg text-zinc-800">
-      <Sidebar />
-      <div className="flex-1 flex flex-col">
-        <Toolbar />
-        <div className="flex-1 flex">
-          <Canvas />
-          <Inspector />
-        </div>
+    <div className="app-shell flex h-screen w-screen bg-canvas-bg text-[rgb(var(--text-primary))]">
+      <div className="ambient-layer" aria-hidden="true">
+        <span className="ambient-orb orb-a" />
+        <span className="ambient-orb orb-b" />
+        <span className="ambient-orb orb-c" />
+        <span className="ambient-orb orb-d" />
       </div>
-      <GateModal />
+
+      <div className="app-content flex h-screen w-screen">
+        <Sidebar />
+        <div className="flex-1 flex flex-col">
+          <Toolbar />
+          <div className="flex-1 flex">
+            <Canvas />
+            <Inspector />
+          </div>
+        </div>
+        <GateModal />
+      </div>
     </div>
   )
 }

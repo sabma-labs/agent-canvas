@@ -4,17 +4,125 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+html.theme-light {
+  color-scheme: light;
+  --canvas-bg: 246 247 251;
+  --canvas-panel: 255 255 255;
+  --canvas-border: 226 232 240;
+  --canvas-accent: 45 212 191;
+  --text-primary: 39 39 42;
+  --text-muted: 113 113 122;
+  --glow-a: 56 189 248;
+  --glow-b: 16 185 129;
+  --glow-c: 236 72 153;
+}
+
+html.theme-dark {
+  color-scheme: dark;
+  --canvas-bg: 12 18 30;
+  --canvas-panel: 19 28 44;
+  --canvas-border: 47 62 84;
+  --canvas-accent: 20 184 166;
+  --text-primary: 232 237 245;
+  --text-muted: 148 163 184;
+  --glow-a: 34 211 238;
+  --glow-b: 94 234 212;
+  --glow-c: 244 114 182;
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
-  color: #27272a;
-  background: #f7f7f8;
+  font-family: 'Manrope', 'Segoe UI', 'PingFang SC', sans-serif;
+  color: rgb(var(--text-primary));
+  background: rgb(var(--canvas-bg));
   overflow: hidden;
 }
 
-/* React Flow light theme overrides */
-.react-flow__background { background-color: #f7f7f8; }
+.app-shell {
+  position: relative;
+  isolation: isolate;
+}
+
+.app-content {
+  position: relative;
+  z-index: 1;
+}
+
+.ambient-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ambient-layer::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  background: radial-gradient(120% 95% at 50% 0%, rgb(var(--glow-a) / 0.09), transparent 60%);
+  filter: blur(26px) saturate(110%);
+}
+
+.ambient-orb {
+  position: absolute;
+  width: clamp(320px, 34vw, 640px);
+  aspect-ratio: 1;
+  border-radius: 999px;
+  filter: blur(50px) saturate(140%);
+  opacity: 0.35;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+
+.orb-a {
+  left: 5vw;
+  top: 10vh;
+  background: radial-gradient(circle at 30% 30%, rgb(var(--glow-a) / 0.65), rgb(var(--glow-a) / 0));
+  animation: orbit-a 20s linear infinite;
+  animation-delay: -1s;
+}
+
+.orb-b {
+  right: 5vw;
+  top: 10vh;
+  background: radial-gradient(circle at 65% 35%, rgb(var(--glow-c) / 0.6), rgb(var(--glow-c) / 0));
+  animation: orbit-b 26s linear infinite;
+  animation-delay: -5s;
+}
+
+.orb-c {
+  left: 20vw;
+  bottom: 10vh;
+  background: radial-gradient(circle at 50% 45%, rgb(var(--glow-b) / 0.6), rgb(var(--glow-b) / 0));
+  animation: orbit-c 18s linear infinite;
+  animation-delay: -3s;
+}
+
+.orb-d {
+  right: 20vw;
+  bottom: 10vh;
+  background: radial-gradient(circle at 42% 58%, rgb(var(--glow-a) / 0.5), rgb(var(--glow-a) / 0));
+  animation: orbit-d 23s linear infinite;
+  animation-delay: -7s;
+}
+
+/* React Flow surface styling */
+.react-flow,
+.react-flow__renderer,
+.react-flow__pane,
+.react-flow__viewport {
+  background: transparent !important;
+}
+
+/* Keep only the dot texture on top of transparent canvas so ambient glows remain visible. */
+.react-flow__background {
+  background-color: transparent !important;
+  opacity: 0.78;
+}
+
 .react-flow__node { font-size: 13px; }
 
 /* Clear React Flow's built-in styles for input/output node types
@@ -32,15 +140,15 @@ html, body, #root {
   width: auto;
 }
 
-.react-flow__edge-path { stroke: #a1a1aa; stroke-width: 2; }
-.react-flow__edge.selected .react-flow__edge-path { stroke: #7c6fff; }
-.react-flow__edge.running .react-flow__edge-path { stroke: #7c6fff; stroke-dasharray: 6; animation: dashflow 0.6s linear infinite; }
-.react-flow__handle { width: 10px; height: 10px; background: #a1a1aa; border: 2px solid #ffffff; }
-.react-flow__handle:hover { background: #7c6fff; }
-.react-flow__controls { background: #ffffff; border: 1px solid #e4e4e7; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
-.react-flow__controls button { background: #ffffff; color: #3f3f46; border-bottom: 1px solid #e4e4e7; fill: #3f3f46; }
-.react-flow__controls button:hover { background: #f4f4f5; }
-.react-flow__minimap { background: #ffffff; border: 1px solid #e4e4e7; }
+.react-flow__edge-path { stroke: rgb(120 130 150); stroke-width: 2; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: rgb(var(--canvas-accent)); }
+.react-flow__edge.running .react-flow__edge-path { stroke: rgb(var(--canvas-accent)); stroke-dasharray: 6; animation: dashflow 0.6s linear infinite; }
+.react-flow__handle { width: 10px; height: 10px; background: rgb(120 130 150); border: 2px solid rgb(var(--canvas-panel)); }
+.react-flow__handle:hover { background: rgb(var(--canvas-accent)); }
+.react-flow__controls { background: rgb(var(--canvas-panel)); border: 1px solid rgb(var(--canvas-border)); box-shadow: 0 6px 24px rgb(15 23 42 / 0.14); }
+.react-flow__controls button { background: rgb(var(--canvas-panel)); color: rgb(var(--text-primary)); border-bottom: 1px solid rgb(var(--canvas-border)); fill: rgb(var(--text-primary)); }
+.react-flow__controls button:hover { background: rgb(var(--canvas-bg)); }
+.react-flow__minimap { background: rgb(var(--canvas-panel)); border: 1px solid rgb(var(--canvas-border)); }
 .react-flow__attribution { background: transparent; }
 
 @keyframes dashflow {
@@ -48,15 +156,99 @@ html, body, #root {
 }
 
 @keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(124, 111, 255, 0.45); }
-  70% { box-shadow: 0 0 0 8px rgba(124, 111, 255, 0); }
+  0% { box-shadow: 0 0 0 0 rgb(var(--canvas-accent) / 0.45); }
+  70% { box-shadow: 0 0 0 8px rgb(var(--canvas-accent) / 0); }
   100% { box-shadow: 0 0 0 0 rgba(124, 111, 255, 0); }
+}
+
+@keyframes ambient-shift {
+  0% {
+    transform: translate3d(-2%, -1.5%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(-1%, 2%, 0) scale(1.01);
+  }
+}
+
+@keyframes orbit-a {
+  0%   { transform: translate(0, 0) scale(1); }
+  13%  { transform: translate(22vw, -12vh) scale(1.08); }
+  27%  { transform: translate(48vw, -4vh) scale(0.94); }
+  40%  { transform: translate(55vw, 18vh) scale(1.06); }
+  54%  { transform: translate(32vw, 38vh) scale(0.97); }
+  67%  { transform: translate(6vw, 30vh) scale(1.1); }
+  81%  { transform: translate(-10vw, 12vh) scale(0.95); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes orbit-b {
+  0%   { transform: translate(0, 0) scale(1); }
+  20%  { transform: translate(-28vw, 14vh) scale(1.07); }
+  40%  { transform: translate(-52vw, 2vh) scale(0.93); }
+  60%  { transform: translate(-44vw, 32vh) scale(1.1); }
+  80%  { transform: translate(-18vw, 22vh) scale(0.96); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes orbit-c {
+  0%   { transform: translate(0, 0) scale(1); }
+  16%  { transform: translate(18vw, -22vh) scale(1.06); }
+  33%  { transform: translate(38vw, -40vh) scale(0.95); }
+  50%  { transform: translate(52vw, -20vh) scale(1.09); }
+  66%  { transform: translate(28vw, -6vh) scale(0.93); }
+  83%  { transform: translate(8vw, -14vh) scale(1.04); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes orbit-d {
+  0%   { transform: translate(0, 0) scale(1); }
+  25%  { transform: translate(-22vw, -18vh) scale(1.09); }
+  50%  { transform: translate(-48vw, -32vh) scale(0.92); }
+  75%  { transform: translate(-28vw, -44vh) scale(1.06); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+html.theme-dark .ambient-orb {
+  opacity: 0.45;
+  filter: blur(56px) saturate(160%);
 }
 
 .state-running { animation: pulse-ring 1.4s infinite; }
 
+html.theme-dark .text-zinc-800,
+html.theme-dark .text-zinc-900,
+html.theme-dark .text-zinc-700 {
+  color: rgb(226 232 240) !important;
+}
+
+html.theme-dark .text-zinc-600,
+html.theme-dark .text-zinc-500,
+html.theme-dark .text-zinc-400 {
+  color: rgb(148 163 184) !important;
+}
+
+html.theme-dark .bg-zinc-50,
+html.theme-dark .bg-zinc-100,
+html.theme-dark .bg-white {
+  background-color: rgb(30 41 59 / 0.86) !important;
+}
+
+html.theme-dark .border-zinc-100,
+html.theme-dark .border-zinc-200,
+html.theme-dark .border-zinc-300 {
+  border-color: rgb(71 85 105 / 0.85) !important;
+}
+
+html.theme-dark .hover\:bg-zinc-50:hover,
+html.theme-dark .hover\:bg-zinc-100:hover {
+  background-color: rgb(51 65 85 / 0.8) !important;
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
+::-webkit-scrollbar-thumb { background: rgb(var(--canvas-border)); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(120 130 150); }

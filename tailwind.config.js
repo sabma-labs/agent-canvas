@@ -5,10 +5,10 @@ export default {
     extend: {
       colors: {
         canvas: {
-          bg: '#f7f7f8',
-          panel: '#ffffff',
-          border: '#e4e4e7',
-          accent: '#7c6fff'
+          bg: 'rgb(var(--canvas-bg) / <alpha-value>)',
+          panel: 'rgb(var(--canvas-panel) / <alpha-value>)',
+          border: 'rgb(var(--canvas-border) / <alpha-value>)',
+          accent: 'rgb(var(--canvas-accent) / <alpha-value>)'
         }
       }
     }

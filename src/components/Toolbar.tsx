@@ -9,6 +9,8 @@ import {
   ChevronDown,
   Timer,
   Square,
+  Moon,
+  Sun,
 } from 'lucide-react'
 import { useStore } from '../store'
 import { runWorkflow, stopHeartbeatLoop } from '../engine'
@@ -71,6 +73,7 @@ export function Toolbar() {
   const [showSettings, setShowSettings] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
   const [showHeartbeatPanel, setShowHeartbeatPanel] = useState(false)
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
 
   const nodeIdSet = new Set(nodes.map((n) => n.id))
   const validHeartbeatNodeIds = settings.heartbeatNodeIds.filter((id) => nodeIdSet.has(id))
@@ -121,6 +124,30 @@ export function Toolbar() {
       alert(`Google connection failed: ${detail || 'unknown error'}`)
     }
   }, [])
+
+  useEffect(() => {
+    const saved = localStorage.getItem('agentcanvas_theme')
+    if (saved === 'light' || saved === 'dark') {
+      setTheme(saved)
+      document.documentElement.classList.remove('theme-light', 'theme-dark')
+      document.documentElement.classList.add(saved === 'dark' ? 'theme-dark' : 'theme-light')
+      return
+    }
+
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    const initial = prefersDark ? 'dark' : 'light'
+    setTheme(initial)
+    document.documentElement.classList.remove('theme-light', 'theme-dark')
+    document.documentElement.classList.add(initial === 'dark' ? 'theme-dark' : 'theme-light')
+  }, [])
+
+  const toggleTheme = () => {
+    const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    localStorage.setItem('agentcanvas_theme', next)
+    document.documentElement.classList.remove('theme-light', 'theme-dark')
+    document.documentElement.classList.add(next === 'dark' ? 'theme-dark' : 'theme-light')
+  }
 
   const loadTemplate = (id: string) => {
     const t = TEMPLATES.find((x) => x.id === id)
@@ -198,7 +225,11 @@ export function Toolbar() {
             void runWorkflow()
           }}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-canvas-accent rounded text-white text-sm font-medium hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-semibold transition active:scale-[0.98] ${
+            isRunning
+              ? 'bg-canvas-accent text-white border border-canvas-accent shadow-[0_0_0_3px_rgb(var(--canvas-accent)/0.24)] animate-pulse'
+              : 'bg-canvas-accent text-white border border-canvas-accent shadow-[0_8px_20px_rgb(var(--canvas-accent)/0.35)] hover:brightness-110'
+          } disabled:opacity-60 disabled:cursor-not-allowed`}
         >
           <Play size={14} />
           {isRunning ? 'Running…' : 'Run'}
@@ -256,9 +287,9 @@ export function Toolbar() {
         <div className="relative">
           <button
             onClick={() => setShowHeartbeatPanel((v) => !v)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border ${
-              settings.heartbeatEnabled
-                ? 'bg-canvas-accent/10 text-canvas-accent border-canvas-accent/40'
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold border transition active:scale-[0.98] ${
+              settings.heartbeatEnabled || showHeartbeatPanel
+                ? 'bg-canvas-accent text-white border-canvas-accent shadow-[0_0_0_3px_rgb(var(--canvas-accent)/0.2)]'
                 : 'text-zinc-600 border-canvas-border hover:text-zinc-900 hover:bg-zinc-50'
             }`}
             title="Heartbeat scheduler"
@@ -413,6 +444,13 @@ export function Toolbar() {
           title="Copy shareable URL"
         >
           <Share2 size={14} />
+        </button>
+        <button
+          onClick={toggleTheme}
+          className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
         </button>
         <button
           onClick={() => setShowSettings(true)}
