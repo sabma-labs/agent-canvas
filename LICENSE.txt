@@ -1,0 +1,27 @@
+AgentCanvas
+
+Copyright (c) Surrey Academy for Blockchain and Metaverse Applications,
+University of Surrey.
+
+Authors: Joe, Tao
+
+This software is developed for the AI_Native Founder Bootcamp conducted by the
+Surrey Academy for Blockchain and Metaverse Applications, University of Surrey.
+
+Proprietary Internal-Use Notice
+
+1. This software is proprietary and confidential.
+2. It is provided solely for internal use within the AI_Native Founder Bootcamp
+   and related internal activities authorized by the Surrey Academy for
+   Blockchain and Metaverse Applications, University of Surrey.
+3. Redistribution, sublicensing, publication, external sharing, resale, or any
+   form of public or third-party distribution is strictly prohibited without
+   prior written permission from the Surrey Academy for Blockchain and
+   Metaverse Applications, University of Surrey.
+4. No ownership rights are transferred by access to, use of, or possession of
+   this software.
+5. All rights not expressly granted are reserved.
+
+For permissions or internal administrative questions, contact the software
+owners through the Surrey Academy for Blockchain and Metaverse Applications,
+University of Surrey.

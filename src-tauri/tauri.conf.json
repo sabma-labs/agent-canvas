@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "AgentCanvas",
+        "title": "AgentCanvas - Internal Use Only",
         "width": 1400,
         "height": 900,
         "minWidth": 1024,
