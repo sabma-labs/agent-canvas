@@ -3,11 +3,12 @@ import {
   Play,
   Settings,
   Share2,
-  Flame,
   Download,
   Upload,
   LayoutTemplate,
   ChevronDown,
+  Timer,
+  Square,
 } from 'lucide-react'
 import { useStore } from '../store'
 import { runWorkflow, stopHeartbeatLoop } from '../engine'
@@ -69,9 +70,18 @@ export function Toolbar() {
   } = useStore()
   const [showSettings, setShowSettings] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<'general' | 'heartbeat'>('general')
+  const [showHeartbeatPanel, setShowHeartbeatPanel] = useState(false)
 
-  const heartbeatNodeSet = new Set(settings.heartbeatNodeIds)
+  const nodeIdSet = new Set(nodes.map((n) => n.id))
+  const validHeartbeatNodeIds = settings.heartbeatNodeIds.filter((id) => nodeIdSet.has(id))
+  const heartbeatNodeSet = new Set(validHeartbeatNodeIds)
+
+  useEffect(() => {
+    if (validHeartbeatNodeIds.length !== settings.heartbeatNodeIds.length) {
+      updateSettings({ heartbeatNodeIds: validHeartbeatNodeIds })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, settings.heartbeatNodeIds])
 
   const toggleHeartbeatNode = (id: string, checked: boolean) => {
     if (checked) {
@@ -106,7 +116,6 @@ export function Toolbar() {
     const detail = params.get('detail') || ''
     history.replaceState(null, '', window.location.pathname + window.location.search)
     if (status === 'success') {
-      setSettingsTab('general')
       setShowSettings(true)
     } else if (status === 'error') {
       alert(`Google connection failed: ${detail || 'unknown error'}`)
@@ -244,18 +253,143 @@ export function Toolbar() {
           )}
         </div>
 
-        <button
-          onClick={() => updateSettings({ chaosMode: !settings.chaosMode })}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border ${
-            settings.chaosMode
-              ? 'bg-red-500/15 text-red-600 border-red-400/60'
-              : 'text-zinc-600 border-canvas-border hover:text-zinc-900 hover:bg-zinc-50'
-          }`}
-          title="Chaos Mode: randomly fail nodes"
-        >
-          <Flame size={12} />
-          Chaos {settings.chaosMode ? 'ON' : 'OFF'}
-        </button>
+        <div className="relative">
+          <button
+            onClick={() => setShowHeartbeatPanel((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border ${
+              settings.heartbeatEnabled
+                ? 'bg-canvas-accent/10 text-canvas-accent border-canvas-accent/40'
+                : 'text-zinc-600 border-canvas-border hover:text-zinc-900 hover:bg-zinc-50'
+            }`}
+            title="Heartbeat scheduler"
+          >
+            <Timer size={12} />
+            Heartbeat
+            <ChevronDown
+              size={12}
+              className={showHeartbeatPanel ? 'rotate-180 transition' : 'transition'}
+            />
+          </button>
+
+          {showHeartbeatPanel && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowHeartbeatPanel(false)}
+              />
+              <div className="absolute left-0 top-full mt-1 w-96 bg-canvas-panel border border-canvas-border rounded-lg shadow-lg z-50 p-3 space-y-3 max-h-[70vh] overflow-y-auto">
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                  Heartbeat Scheduler
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={settings.heartbeatEnabled}
+                    onChange={(e) => {
+                      const nextEnabled = e.target.checked
+                      updateSettings({ heartbeatEnabled: nextEnabled })
+                      if (!nextEnabled) stopHeartbeat()
+                    }}
+                  />
+                  Enable heartbeat scheduler after Run
+                </label>
+
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                    Interval (milliseconds)
+                  </div>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={1000}
+                    className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
+                    value={settings.heartbeatIntervalMs}
+                    onChange={(e) =>
+                      updateSettings({
+                        heartbeatIntervalMs: Math.max(1000, Number(e.target.value) || 15000),
+                      })
+                    }
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={settings.heartbeatRunImmediately}
+                    onChange={(e) =>
+                      updateSettings({ heartbeatRunImmediately: e.target.checked })
+                    }
+                  />
+                  Run one tick immediately after manual Run
+                </label>
+
+                <div className="border border-canvas-border rounded p-2 bg-canvas-bg space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Heartbeat Node Group
+                    </div>
+                    <div className="text-[10px] text-zinc-500">
+                      selected {heartbeatNodeSet.size} / {nodes.length}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={selectAllHeartbeatNodes}
+                      disabled={nodes.length === 0}
+                      className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      onClick={clearHeartbeatNodes}
+                      disabled={heartbeatNodeSet.size === 0}
+                      className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      onClick={stopHeartbeat}
+                      className="text-[11px] px-2 py-1 rounded border border-red-400/60 text-red-600 hover:bg-red-500/10 flex items-center gap-1"
+                    >
+                      <Square size={10} />
+                      Stop Now
+                    </button>
+                  </div>
+
+                  {nodes.length === 0 ? (
+                    <div className="text-[11px] text-zinc-500 italic">
+                      No nodes on canvas yet.
+                    </div>
+                  ) : (
+                    <div className="max-h-48 overflow-y-auto space-y-1">
+                      {nodes.map((n) => {
+                        const checked = heartbeatNodeSet.has(n.id)
+                        return (
+                          <label
+                            key={n.id}
+                            className="flex items-center gap-2 text-[11px] border border-canvas-border rounded px-2 py-1"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => toggleHeartbeatNode(n.id, e.target.checked)}
+                            />
+                            <span className="truncate text-zinc-700">{n.data.label}</span>
+                            <span className="ml-auto text-[10px] uppercase tracking-wider text-zinc-500">
+                              {n.type}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
 
         <div className="flex-1" />
 
@@ -264,14 +398,14 @@ export function Toolbar() {
           className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
           title="Import workflow JSON"
         >
-          <Upload size={14} />
+          <Download size={14} />
         </button>
         <button
           onClick={handleExport}
           className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
           title="Export workflow JSON"
         >
-          <Download size={14} />
+          <Upload size={14} />
         </button>
         <button
           onClick={handleShare}
@@ -281,10 +415,7 @@ export function Toolbar() {
           <Share2 size={14} />
         </button>
         <button
-          onClick={() => {
-            setSettingsTab('general')
-            setShowSettings(true)
-          }}
+          onClick={() => setShowSettings(true)}
           className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
         >
           <Settings size={14} />
@@ -302,32 +433,8 @@ export function Toolbar() {
           >
             <div className="text-sm font-semibold mb-3 text-zinc-800">Settings</div>
 
-            <div className="mb-3 flex gap-2">
-              <button
-                onClick={() => setSettingsTab('general')}
-                className={`flex-1 px-3 py-1.5 text-xs rounded border ${
-                  settingsTab === 'general'
-                    ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
-                    : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
-                }`}
-              >
-                General
-              </button>
-              <button
-                onClick={() => setSettingsTab('heartbeat')}
-                className={`flex-1 px-3 py-1.5 text-xs rounded border ${
-                  settingsTab === 'heartbeat'
-                    ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
-                    : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
-                }`}
-              >
-                Heartbeat
-              </button>
-            </div>
-
             <div className="space-y-4">
-              {settingsTab === 'general' && (
-                <>
+              <>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
                       API Mode
@@ -433,120 +540,7 @@ export function Toolbar() {
                   <div className="border-t border-canvas-border pt-4">
                     <WhatsAppPanel />
                   </div>
-                </>
-              )}
-
-              {settingsTab === 'heartbeat' && (
-                <>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                    Scheduler
-                  </div>
-
-                  <label className="flex items-center gap-2 text-xs text-zinc-700">
-                    <input
-                      type="checkbox"
-                      checked={settings.heartbeatEnabled}
-                      onChange={(e) => {
-                        const nextEnabled = e.target.checked
-                        updateSettings({ heartbeatEnabled: nextEnabled })
-                        if (!nextEnabled) stopHeartbeat()
-                      }}
-                    />
-                    Enable heartbeat scheduler after Run
-                  </label>
-
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                      Interval (milliseconds)
-                    </div>
-                    <input
-                      type="number"
-                      min={1000}
-                      step={1000}
-                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
-                      value={settings.heartbeatIntervalMs}
-                      onChange={(e) =>
-                        updateSettings({
-                          heartbeatIntervalMs: Math.max(1000, Number(e.target.value) || 15000),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <label className="flex items-center gap-2 text-xs text-zinc-700">
-                    <input
-                      type="checkbox"
-                      checked={settings.heartbeatRunImmediately}
-                      onChange={(e) =>
-                        updateSettings({ heartbeatRunImmediately: e.target.checked })
-                      }
-                    />
-                    Run one tick immediately after manual Run
-                  </label>
-
-                  <div className="border border-canvas-border rounded p-3 bg-canvas-bg space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                        Heartbeat Node Group
-                      </div>
-                      <div className="text-[10px] text-zinc-500">
-                        selected {settings.heartbeatNodeIds.length} / {nodes.length}
-                      </div>
-                    </div>
-
-                    <div className="flex gap-2">
-                      <button
-                        onClick={selectAllHeartbeatNodes}
-                        disabled={nodes.length === 0}
-                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                      >
-                        Select All
-                      </button>
-                      <button
-                        onClick={clearHeartbeatNodes}
-                        disabled={settings.heartbeatNodeIds.length === 0}
-                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                      >
-                        Clear
-                      </button>
-                      <button
-                        onClick={stopHeartbeat}
-                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50"
-                      >
-                        Stop Current Loop
-                      </button>
-                    </div>
-
-                    {nodes.length === 0 ? (
-                      <div className="text-[11px] text-zinc-500 italic">
-                        No nodes on canvas yet.
-                      </div>
-                    ) : (
-                      <div className="max-h-56 overflow-y-auto space-y-1">
-                        {nodes.map((n) => {
-                          const checked = heartbeatNodeSet.has(n.id)
-                          return (
-                            <label
-                              key={n.id}
-                              className="flex items-center gap-2 text-[11px] border border-canvas-border rounded px-2 py-1"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => toggleHeartbeatNode(n.id, e.target.checked)}
-                              />
-                              <span className="truncate text-zinc-700">{n.data.label}</span>
-                              <span className="ml-auto text-[10px] uppercase tracking-wider text-zinc-500">
-                                {n.type}
-                              </span>
-                            </label>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
+              </>
             </div>
 
             <button
