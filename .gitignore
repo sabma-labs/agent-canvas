@@ -9,6 +9,8 @@ src-tauri/gen/
 .idea
 **/target
 **/gen
+src-tauri/whatsapp-node
 src-tauri/whatsapp-node.exe
 src-tauri/whatsapp-sidecar.exe
-src-tauri/whatsapp-sidecar.cjs 
+src-tauri/whatsapp-sidecar.cjs
+

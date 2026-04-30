@@ -29,6 +29,10 @@
   "bundle": {
     "active": true,
     "targets": ["dmg", "nsis", "appimage"],
+    "resources": [
+      "whatsapp-node",
+      "whatsapp-sidecar.cjs"
+    ],
     "category": "DeveloperTool",
     "icon": [
       "icons/32x32.png",

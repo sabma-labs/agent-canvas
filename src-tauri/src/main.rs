@@ -54,6 +54,16 @@ async fn sidecar_healthy(port: u16) -> bool {
     }
 }
 
+async fn wait_for_sidecar_healthy(port: u16, attempts: usize, delay_ms: u64) -> bool {
+    for _ in 0..attempts {
+        if sidecar_healthy(port).await {
+            return true;
+        }
+        sleep(Duration::from_millis(delay_ms)).await;
+    }
+    false
+}
+
 fn spawn_sidecar_exe(exe_path: &PathBuf, port: u16) -> Result<u32, String> {
     let mut cmd = Command::new(exe_path);
     cmd.env("PORT", port.to_string());
@@ -90,6 +100,24 @@ fn spawn_sidecar_with_node(node_path: &PathBuf, script_path: &PathBuf, port: u16
     })
 }
 
+#[cfg(unix)]
+fn ensure_executable(path: &PathBuf) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let metadata = fs::metadata(path)
+        .map_err(|e| format!("failed to read metadata {}: {}", path.display(), e))?;
+    let mut perms = metadata.permissions();
+    let mode = perms.mode();
+    perms.set_mode(mode | 0o111);
+    fs::set_permissions(path, perms)
+        .map_err(|e| format!("failed to set executable permission {}: {}", path.display(), e))
+}
+
+#[cfg(not(unix))]
+fn ensure_executable(_path: &PathBuf) -> Result<(), String> {
+    Ok(())
+}
+
 fn stage_runtime_sidecar_files(node_src: &PathBuf, script_src: &PathBuf) -> Result<(PathBuf, PathBuf), String> {
     let base = std::env::temp_dir().join("AgentCanvas").join("whatsapp-runtime");
     fs::create_dir_all(&base)
@@ -101,7 +129,12 @@ fn stage_runtime_sidecar_files(node_src: &PathBuf, script_src: &PathBuf) -> Resu
         .unwrap_or(0);
     let pid = process::id();
 
-    let node_dst = base.join(format!("whatsapp-node-{}-{}.exe", pid, stamp));
+    let node_dst = base.join(format!(
+        "whatsapp-node-{}-{}{}",
+        pid,
+        stamp,
+        std::env::consts::EXE_SUFFIX
+    ));
     let script_dst = base.join(format!("whatsapp-sidecar-{}-{}.cjs", pid, stamp));
 
     fs::copy(node_src, &node_dst).map_err(|e| {
@@ -121,42 +154,52 @@ fn stage_runtime_sidecar_files(node_src: &PathBuf, script_src: &PathBuf) -> Resu
         )
     })?;
 
+    ensure_executable(&node_dst)?;
+
     Ok((node_dst, script_dst))
+}
+
+/// Return all directories where bundled resources might live, in priority order.
+/// Covers:
+///   - Windows installer layout: exe_dir/  and  exe_dir/resources/
+///   - macOS .app bundle:        exe_dir/../Resources/  (Contents/Resources)
+///   - Generic unix layout:      exe_dir/resources/  and  exe_dir/Resources/
+fn resource_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // Exe-adjacent (Windows installer places files here)
+            dirs.push(dir.to_path_buf());
+            // macOS .app: Contents/MacOS/../Resources = Contents/Resources
+            if let Some(parent) = dir.parent() {
+                dirs.push(parent.join("Resources"));
+            }
+            // Generic lower-case resources subdir (Linux / dev layouts)
+            dirs.push(dir.join("resources"));
+            // Upper-case variant
+            dirs.push(dir.join("Resources"));
+        }
+    }
+    dirs
 }
 
 fn candidate_sidecar_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            paths.push(dir.join("whatsapp-sidecar.exe"));
-            paths.push(dir.join("resources").join("whatsapp-sidecar.exe"));
-            paths.push(
-                dir.join("resources")
-                    .join("sidecars")
-                    .join("whatsapp")
-                    .join("dist")
-                    .join("whatsapp-sidecar.exe"),
-            );
-        }
+    for base in resource_dirs() {
+        paths.push(base.join("whatsapp-sidecar"));
+        paths.push(base.join("whatsapp-sidecar.exe"));
+        paths.push(base.join("sidecars").join("whatsapp").join("dist").join("whatsapp-sidecar"));
+        paths.push(base.join("sidecars").join("whatsapp").join("dist").join("whatsapp-sidecar.exe"));
     }
-
     paths
 }
 
 fn candidate_node_sidecar_pairs() -> Vec<(PathBuf, PathBuf)> {
     let mut pairs = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            pairs.push((
-                dir.join("whatsapp-node.exe"),
-                dir.join("whatsapp-sidecar.cjs"),
-            ));
-            pairs.push((
-                dir.join("resources").join("whatsapp-node.exe"),
-                dir.join("resources").join("whatsapp-sidecar.cjs"),
-            ));
-        }
+    let script_name = "whatsapp-sidecar.cjs";
+    for base in resource_dirs() {
+        pairs.push((base.join("whatsapp-node"), base.join(script_name)));
+        pairs.push((base.join("whatsapp-node.exe"), base.join(script_name)));
     }
     pairs
 }
@@ -226,8 +269,7 @@ async fn ensure_whatsapp_sidecar_started() -> Option<u32> {
                 }
             };
 
-            sleep(Duration::from_millis(900)).await;
-            if sidecar_healthy(port).await {
+            if wait_for_sidecar_healthy(port, 12, 300).await {
                 eprintln!(
                     "[whatsapp-sidecar] started via staged runtime {} {} (pid {})",
                     run_node.display(),
@@ -252,8 +294,7 @@ async fn ensure_whatsapp_sidecar_started() -> Option<u32> {
                 }
             };
 
-            sleep(Duration::from_millis(900)).await;
-            if sidecar_healthy(port).await {
+            if wait_for_sidecar_healthy(port, 12, 300).await {
                 eprintln!("[whatsapp-sidecar] started from {} (pid {})", p.display(), pid);
                 return Some(pid);
             }
@@ -271,8 +312,7 @@ async fn ensure_whatsapp_sidecar_started() -> Option<u32> {
         }
     };
 
-    sleep(Duration::from_millis(900)).await;
-    if !sidecar_healthy(port).await {
+    if !wait_for_sidecar_healthy(port, 12, 300).await {
         eprintln!(
             "[whatsapp-sidecar] spawned fallback process but health check still failed on {}",
             port

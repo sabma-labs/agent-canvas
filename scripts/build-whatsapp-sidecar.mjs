@@ -10,7 +10,9 @@ const sidecarDir = path.join(root, 'src-tauri', 'sidecars', 'whatsapp')
 const outputDir = path.join(sidecarDir, 'dist')
 const outputBundle = path.join(outputDir, 'sidecar-bundle.cjs')
 const stableBundleScript = path.join(root, 'src-tauri', 'whatsapp-sidecar.cjs')
+const stableNodeBin = path.join(root, 'src-tauri', 'whatsapp-node')
 const stableNodeExe = path.join(root, 'src-tauri', 'whatsapp-node.exe')
+const outputWinExe = path.join(outputDir, 'whatsapp-sidecar.exe')
 
 function resolveNpmCommand() {
   const execDir = path.dirname(process.execPath)
@@ -53,11 +55,6 @@ function runNpm(args, cwd) {
 }
 
 function main() {
-  if (process.platform !== 'win32') {
-    console.log('[sidecar-build] non-Windows host: skipping whatsapp-sidecar.exe build')
-    return
-  }
-
   if (!existsSync(sidecarDir)) {
     throw new Error(`[sidecar-build] sidecar directory not found: ${sidecarDir}`)
   }
@@ -70,6 +67,11 @@ function main() {
   console.log('[sidecar-build] building whatsapp-sidecar.exe...')
   runNpm(['run', 'build:bundle'], sidecarDir)
 
+  if (process.platform === 'win32') {
+    console.log('[sidecar-build] building Windows whatsapp-sidecar.exe...')
+    runNpm(['run', 'build:win'], sidecarDir)
+  }
+
   if (!existsSync(outputBundle)) {
     throw new Error(`[sidecar-build] expected output not found: ${outputBundle}`)
   }
@@ -77,14 +79,21 @@ function main() {
   // Keep stable resource paths so runtime auto-start does not depend on nested
   // directory layout inside the installer resources directory.
   copyFileSync(outputBundle, stableBundleScript)
+  copyFileSync(process.execPath, stableNodeBin)
 
   if (process.platform === 'win32') {
     copyFileSync(process.execPath, stableNodeExe)
   }
 
   console.log(`[sidecar-build] built bundle: ${outputBundle}`)
+  if (process.platform === 'win32' && existsSync(outputWinExe)) {
+    console.log(`[sidecar-build] built exe: ${outputWinExe}`)
+  }
   console.log(`[sidecar-build] copied script: ${stableBundleScript}`)
-  console.log(`[sidecar-build] copied node runtime: ${stableNodeExe}`)
+  console.log(`[sidecar-build] copied node runtime: ${stableNodeBin}`)
+  if (process.platform === 'win32') {
+    console.log(`[sidecar-build] copied node runtime: ${stableNodeExe}`)
+  }
 }
 
 main()
