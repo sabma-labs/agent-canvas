@@ -259,6 +259,71 @@ function topoLayers(nodes: FlowNode[], edges: FlowEdge[]): FlowNode[][] {
   return layers
 }
 
+interface RunWorkflowOptions {
+  subsetNodeIds?: string[]
+  fromHeartbeat?: boolean
+}
+
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+let heartbeatTickRunning = false
+
+function clearHeartbeatTimer() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+}
+
+export function stopHeartbeatLoop() {
+  clearHeartbeatTimer()
+}
+
+function resetRuntimeForSubset(subset: Set<string>) {
+  useStore.setState((state) => ({
+    nodes: state.nodes.map((n) =>
+      subset.has(n.id)
+        ? {
+            ...n,
+            data: {
+              ...n.data,
+              state: 'idle',
+              output: undefined,
+              error: undefined,
+              duration: undefined,
+              tokens: undefined,
+              cost: undefined,
+            } as FlowNodeData,
+          }
+        : n,
+    ),
+  }))
+}
+
+async function runHeartbeatTick() {
+  if (heartbeatTickRunning) return
+  const { settings } = useStore.getState()
+  if (!settings.heartbeatEnabled || settings.heartbeatNodeIds.length === 0) return
+  heartbeatTickRunning = true
+  try {
+    await runWorkflow({
+      subsetNodeIds: settings.heartbeatNodeIds,
+      fromHeartbeat: true,
+    })
+  } finally {
+    heartbeatTickRunning = false
+  }
+}
+
+function startHeartbeatLoopFromSettings() {
+  clearHeartbeatTimer()
+  const { settings } = useStore.getState()
+  if (!settings.heartbeatEnabled || settings.heartbeatNodeIds.length === 0) return
+  const intervalMs = Math.max(1000, Math.floor(settings.heartbeatIntervalMs || 15000))
+  heartbeatTimer = setInterval(() => {
+    void runHeartbeatTick()
+  }, intervalMs)
+}
+
 async function executeNode(node: FlowNode): Promise<void> {
   const { nodes, edges, settings, updateNode, setPendingGate } = useStore.getState()
   const t0 = performance.now()
@@ -539,13 +604,33 @@ async function executeNode(node: FlowNode): Promise<void> {
   }
 }
 
-export async function runWorkflow(): Promise<void> {
+export async function runWorkflow(options: RunWorkflowOptions = {}): Promise<void> {
   const { nodes, edges, resetStates, setRunning, setMetrics } = useStore.getState()
-  resetStates()
-  setRunning(true)
+  const subset =
+    options.subsetNodeIds && options.subsetNodeIds.length > 0
+      ? new Set(options.subsetNodeIds)
+      : null
+  const fullRun = subset === null
+
+  const runnableNodes = subset ? nodes.filter((n) => subset.has(n.id)) : nodes
+  const runnableEdges = subset
+    ? edges.filter((e) => subset.has(e.source) && subset.has(e.target))
+    : edges
+
+  if (runnableNodes.length === 0) return
+
+  if (fullRun) {
+    if (!options.fromHeartbeat) {
+      stopHeartbeatLoop()
+    }
+    resetStates()
+    if (!options.fromHeartbeat) setRunning(true)
+  } else {
+    resetRuntimeForSubset(subset)
+  }
 
   const t0 = performance.now()
-  const layers = topoLayers(nodes, edges)
+  const layers = topoLayers(runnableNodes, runnableEdges)
 
   try {
     for (const layer of layers) {
@@ -559,12 +644,27 @@ export async function runWorkflow(): Promise<void> {
     console.error('Workflow aborted:', e)
   }
 
-  const finalNodes = useStore.getState().nodes
+  const finalNodes = useStore
+    .getState()
+    .nodes.filter((n) => (subset ? subset.has(n.id) : true))
   const metrics: RunMetrics = {
     totalMs: performance.now() - t0,
     totalTokens: finalNodes.reduce((s, n) => s + (n.data.tokens || 0), 0),
     totalCost: finalNodes.reduce((s, n) => s + (n.data.cost || 0), 0),
   }
   setMetrics(metrics)
-  setRunning(false)
+
+  if (fullRun && !options.fromHeartbeat) {
+    setRunning(false)
+
+    const { settings } = useStore.getState()
+    if (settings.heartbeatEnabled && settings.heartbeatNodeIds.length > 0) {
+      if (settings.heartbeatRunImmediately) {
+        void runHeartbeatTick()
+      }
+      startHeartbeatLoopFromSettings()
+    } else {
+      stopHeartbeatLoop()
+    }
+  }
 }

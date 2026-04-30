@@ -28,6 +28,14 @@ interface Settings {
   whatsappSidecarPort: number
   /** DeepSeek v4-flash reasoning mode preference. */
   deepseekThinkingMode: 'default' | 'thinking' | 'non-thinking'
+  /** Enable scheduled heartbeat execution for a selected node group. */
+  heartbeatEnabled: boolean
+  /** Interval between heartbeat executions in milliseconds. */
+  heartbeatIntervalMs: number
+  /** Node IDs included in the heartbeat group. */
+  heartbeatNodeIds: string[]
+  /** Run one heartbeat tick immediately after manual Run finishes. */
+  heartbeatRunImmediately: boolean
 }
 
 interface Store {
@@ -134,6 +142,21 @@ export const useStore = create<Store>((set, get) => ({
         | 'default'
         | 'thinking'
         | 'non-thinking') || 'default',
+    heartbeatEnabled:
+      localStorage.getItem('agentcanvas_heartbeat_enabled') === 'true',
+    heartbeatIntervalMs:
+      Number(localStorage.getItem('agentcanvas_heartbeat_interval_ms')) || 15000,
+    heartbeatNodeIds: (() => {
+      try {
+        const raw = localStorage.getItem('agentcanvas_heartbeat_node_ids')
+        const parsed = raw ? JSON.parse(raw) : []
+        return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []
+      } catch {
+        return []
+      }
+    })(),
+    heartbeatRunImmediately:
+      localStorage.getItem('agentcanvas_heartbeat_run_immediately') !== 'false',
   },
 
   onNodesChange: (changes) =>
@@ -220,6 +243,30 @@ export const useStore = create<Store>((set, get) => ({
       localStorage.setItem(
         'agentcanvas_deepseek_thinking_mode',
         s.deepseekThinkingMode,
+      )
+    }
+    if (s.heartbeatEnabled !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_heartbeat_enabled',
+        String(s.heartbeatEnabled),
+      )
+    }
+    if (s.heartbeatIntervalMs !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_heartbeat_interval_ms',
+        String(Math.max(1000, Math.floor(s.heartbeatIntervalMs))),
+      )
+    }
+    if (s.heartbeatNodeIds !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_heartbeat_node_ids',
+        JSON.stringify(s.heartbeatNodeIds),
+      )
+    }
+    if (s.heartbeatRunImmediately !== undefined) {
+      localStorage.setItem(
+        'agentcanvas_heartbeat_run_immediately',
+        String(s.heartbeatRunImmediately),
       )
     }
   },

@@ -10,7 +10,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { useStore } from '../store'
-import { runWorkflow } from '../engine'
+import { runWorkflow, stopHeartbeatLoop } from '../engine'
 import { TEMPLATES } from '../templates'
 import {
   getGoogleStatus,
@@ -59,9 +59,42 @@ function makeWorkflowFilename(): string {
 }
 
 export function Toolbar() {
-  const { isRunning, settings, updateSettings, nodes, edges, loadWorkflow } = useStore()
+  const {
+    isRunning,
+    settings,
+    updateSettings,
+    nodes,
+    edges,
+    loadWorkflow,
+  } = useStore()
   const [showSettings, setShowSettings] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'general' | 'heartbeat'>('general')
+
+  const heartbeatNodeSet = new Set(settings.heartbeatNodeIds)
+
+  const toggleHeartbeatNode = (id: string, checked: boolean) => {
+    if (checked) {
+      if (heartbeatNodeSet.has(id)) return
+      updateSettings({ heartbeatNodeIds: [...settings.heartbeatNodeIds, id] })
+      return
+    }
+    updateSettings({
+      heartbeatNodeIds: settings.heartbeatNodeIds.filter((x) => x !== id),
+    })
+  }
+
+  const selectAllHeartbeatNodes = () => {
+    updateSettings({ heartbeatNodeIds: nodes.map((n) => n.id) })
+  }
+
+  const clearHeartbeatNodes = () => {
+    updateSettings({ heartbeatNodeIds: [] })
+  }
+
+  const stopHeartbeat = () => {
+    stopHeartbeatLoop()
+  }
 
   // Handle the post-OAuth redirect hash. Worker sends users back with
   // #google=success or #google=error&detail=...
@@ -73,6 +106,7 @@ export function Toolbar() {
     const detail = params.get('detail') || ''
     history.replaceState(null, '', window.location.pathname + window.location.search)
     if (status === 'success') {
+      setSettingsTab('general')
       setShowSettings(true)
     } else if (status === 'error') {
       alert(`Google connection failed: ${detail || 'unknown error'}`)
@@ -151,7 +185,9 @@ export function Toolbar() {
     <>
       <div className="h-12 bg-canvas-panel border-b border-canvas-border flex items-center px-3 gap-2">
         <button
-          onClick={() => runWorkflow()}
+          onClick={() => {
+            void runWorkflow()
+          }}
           disabled={isRunning}
           className="flex items-center gap-1.5 px-3 py-1.5 bg-canvas-accent rounded text-white text-sm font-medium hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
         >
@@ -245,7 +281,10 @@ export function Toolbar() {
           <Share2 size={14} />
         </button>
         <button
-          onClick={() => setShowSettings(true)}
+          onClick={() => {
+            setSettingsTab('general')
+            setShowSettings(true)
+          }}
           className="p-1.5 rounded hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900"
         >
           <Settings size={14} />
@@ -263,112 +302,251 @@ export function Toolbar() {
           >
             <div className="text-sm font-semibold mb-3 text-zinc-800">Settings</div>
 
-            <div className="space-y-4">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                  API Mode
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => updateSettings({ apiMode: 'direct' })}
-                    className={`flex-1 px-3 py-2 text-xs rounded border ${
-                      settings.apiMode === 'direct'
-                        ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
-                        : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
-                    }`}
-                  >
-                    Direct (your API key)
-                  </button>
-                  <button
-                    onClick={() => updateSettings({ apiMode: 'proxy' })}
-                    className={`flex-1 px-3 py-2 text-xs rounded border ${
-                      settings.apiMode === 'proxy'
-                        ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
-                        : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
-                    }`}
-                  >
-                    Proxy (workshop token)
-                  </button>
-                </div>
-              </div>
+            <div className="mb-3 flex gap-2">
+              <button
+                onClick={() => setSettingsTab('general')}
+                className={`flex-1 px-3 py-1.5 text-xs rounded border ${
+                  settingsTab === 'general'
+                    ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                    : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                }`}
+              >
+                General
+              </button>
+              <button
+                onClick={() => setSettingsTab('heartbeat')}
+                className={`flex-1 px-3 py-1.5 text-xs rounded border ${
+                  settingsTab === 'heartbeat'
+                    ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                    : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                }`}
+              >
+                Heartbeat
+              </button>
+            </div>
 
-              {settings.apiMode === 'direct' ? (
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                    API Key (stored locally in your browser only)
-                  </div>
-                  <input
-                    type="password"
-                    className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
-                    placeholder="OpenAI / Anthropic / DeepSeek / Gemini API key"
-                    value={settings.apiKey}
-                    onChange={(e) => updateSettings({ apiKey: e.target.value })}
-                  />
-                  <div className="text-[10px] text-zinc-600 mt-1">
-                    Key never leaves your device. It goes directly to the LLM provider.
-                  </div>
-                </div>
-              ) : (
+            <div className="space-y-4">
+              {settingsTab === 'general' && (
                 <>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                      Proxy URL
+                      API Mode
                     </div>
-                    <input
-                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
-                      placeholder="https://your-worker.workers.dev"
-                      value={settings.proxyUrl}
-                      onChange={(e) => updateSettings({ proxyUrl: e.target.value })}
-                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => updateSettings({ apiMode: 'direct' })}
+                        className={`flex-1 px-3 py-2 text-xs rounded border ${
+                          settings.apiMode === 'direct'
+                            ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                            : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        Direct (your API key)
+                      </button>
+                      <button
+                        onClick={() => updateSettings({ apiMode: 'proxy' })}
+                        className={`flex-1 px-3 py-2 text-xs rounded border ${
+                          settings.apiMode === 'proxy'
+                            ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                            : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        Proxy (workshop token)
+                      </button>
+                    </div>
                   </div>
+
+                  {settings.apiMode === 'direct' ? (
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                        API Key (stored locally in your browser only)
+                      </div>
+                      <input
+                        type="password"
+                        className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                        placeholder="OpenAI / Anthropic / DeepSeek / Gemini API key"
+                        value={settings.apiKey}
+                        onChange={(e) => updateSettings({ apiKey: e.target.value })}
+                      />
+                      <div className="text-[10px] text-zinc-600 mt-1">
+                        Key never leaves your device. It goes directly to the LLM provider.
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                          Proxy URL
+                        </div>
+                        <input
+                          className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                          placeholder="https://your-worker.workers.dev"
+                          value={settings.proxyUrl}
+                          onChange={(e) => updateSettings({ proxyUrl: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                          Workshop Token
+                        </div>
+                        <input
+                          className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
+                          placeholder="workshop token provided by instructor"
+                          value={settings.proxyToken}
+                          onChange={(e) => updateSettings({ proxyToken: e.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
+
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                      Workshop Token
+                      DeepSeek Thinking Mode (v4-flash)
                     </div>
-                    <input
-                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
-                      placeholder="workshop token provided by instructor"
-                      value={settings.proxyToken}
-                      onChange={(e) => updateSettings({ proxyToken: e.target.value })}
-                    />
+                    <select
+                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
+                      value={settings.deepseekThinkingMode}
+                      onChange={(e) =>
+                        updateSettings({
+                          deepseekThinkingMode: e.target.value as
+                            | 'default'
+                            | 'thinking'
+                            | 'non-thinking',
+                        })
+                      }
+                    >
+                      <option value="default">Default (provider decides)</option>
+                      <option value="thinking">Thinking</option>
+                      <option value="non-thinking">Non-thinking</option>
+                    </select>
+                    <div className="text-[10px] text-zinc-500 mt-1">
+                      Applies to deepseek-v4-flash by mapping to legacy compatibility modes.
+                    </div>
+                  </div>
+
+                  <div className="border-t border-canvas-border pt-4">
+                    <GoogleConnectionPanel />
+                  </div>
+                  <div className="border-t border-canvas-border pt-4">
+                    <TelegramPanel />
+                  </div>
+                  <div className="border-t border-canvas-border pt-4">
+                    <WhatsAppPanel />
                   </div>
                 </>
               )}
 
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                  DeepSeek Thinking Mode (v4-flash)
-                </div>
-                <select
-                  className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
-                  value={settings.deepseekThinkingMode}
-                  onChange={(e) =>
-                    updateSettings({
-                      deepseekThinkingMode: e.target.value as
-                        | 'default'
-                        | 'thinking'
-                        | 'non-thinking',
-                    })
-                  }
-                >
-                  <option value="default">Default (provider decides)</option>
-                  <option value="thinking">Thinking</option>
-                  <option value="non-thinking">Non-thinking</option>
-                </select>
-                <div className="text-[10px] text-zinc-500 mt-1">
-                  Applies to deepseek-v4-flash by mapping to legacy compatibility modes.
-                </div>
-              </div>
+              {settingsTab === 'heartbeat' && (
+                <>
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    Scheduler
+                  </div>
 
-              <div className="border-t border-canvas-border pt-4">
-                <GoogleConnectionPanel />
-              </div>
-              <div className="border-t border-canvas-border pt-4">
-                <TelegramPanel />
-              </div>
-              <div className="border-t border-canvas-border pt-4">
-                <WhatsAppPanel />
-              </div>
+                  <label className="flex items-center gap-2 text-xs text-zinc-700">
+                    <input
+                      type="checkbox"
+                      checked={settings.heartbeatEnabled}
+                      onChange={(e) => {
+                        const nextEnabled = e.target.checked
+                        updateSettings({ heartbeatEnabled: nextEnabled })
+                        if (!nextEnabled) stopHeartbeat()
+                      }}
+                    />
+                    Enable heartbeat scheduler after Run
+                  </label>
+
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                      Interval (milliseconds)
+                    </div>
+                    <input
+                      type="number"
+                      min={1000}
+                      step={1000}
+                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
+                      value={settings.heartbeatIntervalMs}
+                      onChange={(e) =>
+                        updateSettings({
+                          heartbeatIntervalMs: Math.max(1000, Number(e.target.value) || 15000),
+                        })
+                      }
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-zinc-700">
+                    <input
+                      type="checkbox"
+                      checked={settings.heartbeatRunImmediately}
+                      onChange={(e) =>
+                        updateSettings({ heartbeatRunImmediately: e.target.checked })
+                      }
+                    />
+                    Run one tick immediately after manual Run
+                  </label>
+
+                  <div className="border border-canvas-border rounded p-3 bg-canvas-bg space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                        Heartbeat Node Group
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        selected {settings.heartbeatNodeIds.length} / {nodes.length}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        onClick={selectAllHeartbeatNodes}
+                        disabled={nodes.length === 0}
+                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        onClick={clearHeartbeatNodes}
+                        disabled={settings.heartbeatNodeIds.length === 0}
+                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        onClick={stopHeartbeat}
+                        className="text-[11px] px-2 py-1 rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50"
+                      >
+                        Stop Current Loop
+                      </button>
+                    </div>
+
+                    {nodes.length === 0 ? (
+                      <div className="text-[11px] text-zinc-500 italic">
+                        No nodes on canvas yet.
+                      </div>
+                    ) : (
+                      <div className="max-h-56 overflow-y-auto space-y-1">
+                        {nodes.map((n) => {
+                          const checked = heartbeatNodeSet.has(n.id)
+                          return (
+                            <label
+                              key={n.id}
+                              className="flex items-center gap-2 text-[11px] border border-canvas-border rounded px-2 py-1"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => toggleHeartbeatNode(n.id, e.target.checked)}
+                              />
+                              <span className="truncate text-zinc-700">{n.data.label}</span>
+                              <span className="ml-auto text-[10px] uppercase tracking-wider text-zinc-500">
+                                {n.type}
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             <button
