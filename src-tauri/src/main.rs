@@ -7,6 +7,7 @@ mod telegram;
 mod whatsapp;
 
 use reqwest::Client;
+use std::sync::{Arc, Mutex};
 use std::fs;
 use std::path::PathBuf;
 use std::process;
@@ -24,6 +25,22 @@ fn whatsapp_port() -> u16 {
         .unwrap_or(DEFAULT_WHATSAPP_PORT)
 }
 
+fn terminate_sidecar_pid(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .spawn();
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .spawn();
+    }
+}
+
 async fn sidecar_healthy(port: u16) -> bool {
     let url = format!("http://127.0.0.1:{}/status", port);
     match Client::new()
@@ -37,7 +54,7 @@ async fn sidecar_healthy(port: u16) -> bool {
     }
 }
 
-fn spawn_sidecar_exe(exe_path: &PathBuf, port: u16) -> Result<(), String> {
+fn spawn_sidecar_exe(exe_path: &PathBuf, port: u16) -> Result<u32, String> {
     let mut cmd = Command::new(exe_path);
     cmd.env("PORT", port.to_string());
 
@@ -49,11 +66,11 @@ fn spawn_sidecar_exe(exe_path: &PathBuf, port: u16) -> Result<(), String> {
     }
 
     cmd.spawn()
-        .map(|_| ())
+        .map(|child| child.id())
         .map_err(|e| format!("failed to spawn {}: {}", exe_path.display(), e))
 }
 
-fn spawn_sidecar_with_node(node_path: &PathBuf, script_path: &PathBuf, port: u16) -> Result<(), String> {
+fn spawn_sidecar_with_node(node_path: &PathBuf, script_path: &PathBuf, port: u16) -> Result<u32, String> {
     let mut cmd = Command::new(node_path);
     cmd.arg(script_path).env("PORT", port.to_string());
 
@@ -63,7 +80,7 @@ fn spawn_sidecar_with_node(node_path: &PathBuf, script_path: &PathBuf, port: u16
         cmd.creation_flags(0x0800_0000);
     }
 
-    cmd.spawn().map(|_| ()).map_err(|e| {
+    cmd.spawn().map(|child| child.id()).map_err(|e| {
         format!(
             "failed to spawn node sidecar {} {}: {}",
             node_path.display(),
@@ -144,7 +161,7 @@ fn candidate_node_sidecar_pairs() -> Vec<(PathBuf, PathBuf)> {
     pairs
 }
 
-fn try_spawn_dev_node_sidecar(port: u16) -> Result<(), String> {
+fn try_spawn_dev_node_sidecar(port: u16) -> Result<u32, String> {
     #[cfg(debug_assertions)]
     {
         let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -172,7 +189,7 @@ fn try_spawn_dev_node_sidecar(port: u16) -> Result<(), String> {
 
         return cmd
             .spawn()
-            .map(|_| ())
+            .map(|child| child.id())
             .map_err(|e| format!("failed to spawn dev node sidecar: {}", e));
     }
 
@@ -183,10 +200,10 @@ fn try_spawn_dev_node_sidecar(port: u16) -> Result<(), String> {
     }
 }
 
-async fn ensure_whatsapp_sidecar_started() {
+async fn ensure_whatsapp_sidecar_started() -> Option<u32> {
     let port = whatsapp_port();
     if sidecar_healthy(port).await {
-        return;
+        return None;
     }
 
     // 1) Preferred: bundled Node runtime + bundled sidecar script.
@@ -201,42 +218,58 @@ async fn ensure_whatsapp_sidecar_started() {
                 }
             };
 
-            if let Err(e) = spawn_sidecar_with_node(&run_node, &run_script, port) {
-                eprintln!("[whatsapp-sidecar] {}", e);
-            } else {
-                sleep(Duration::from_millis(900)).await;
-                if sidecar_healthy(port).await {
-                    eprintln!(
-                        "[whatsapp-sidecar] started via staged runtime {} {}",
-                        run_node.display(),
-                        run_script.display()
-                    );
-                    return;
+            let pid = match spawn_sidecar_with_node(&run_node, &run_script, port) {
+                Ok(pid) => pid,
+                Err(e) => {
+                    eprintln!("[whatsapp-sidecar] {}", e);
+                    continue;
                 }
+            };
+
+            sleep(Duration::from_millis(900)).await;
+            if sidecar_healthy(port).await {
+                eprintln!(
+                    "[whatsapp-sidecar] started via staged runtime {} {} (pid {})",
+                    run_node.display(),
+                    run_script.display(),
+                    pid
+                );
+                return Some(pid);
             }
+
+            terminate_sidecar_pid(pid);
         }
     }
 
     // 2) Fallback: bundled sidecar executable in installer/runtime layout.
     for p in candidate_sidecar_paths() {
         if p.exists() {
-            if let Err(e) = spawn_sidecar_exe(&p, port) {
-                eprintln!("[whatsapp-sidecar] {}", e);
-            } else {
-                sleep(Duration::from_millis(900)).await;
-                if sidecar_healthy(port).await {
-                    eprintln!("[whatsapp-sidecar] started from {}", p.display());
-                    return;
+            let pid = match spawn_sidecar_exe(&p, port) {
+                Ok(pid) => pid,
+                Err(e) => {
+                    eprintln!("[whatsapp-sidecar] {}", e);
+                    continue;
                 }
+            };
+
+            sleep(Duration::from_millis(900)).await;
+            if sidecar_healthy(port).await {
+                eprintln!("[whatsapp-sidecar] started from {} (pid {})", p.display(), pid);
+                return Some(pid);
             }
+
+            terminate_sidecar_pid(pid);
         }
     }
 
     // 3) Dev fallback: `node sidecars/whatsapp/index.js`
-    if let Err(e) = try_spawn_dev_node_sidecar(port) {
-        eprintln!("[whatsapp-sidecar] startup failed: {}", e);
-        return;
-    }
+    let pid = match try_spawn_dev_node_sidecar(port) {
+        Ok(pid) => pid,
+        Err(e) => {
+            eprintln!("[whatsapp-sidecar] startup failed: {}", e);
+            return None;
+        }
+    };
 
     sleep(Duration::from_millis(900)).await;
     if !sidecar_healthy(port).await {
@@ -244,15 +277,28 @@ async fn ensure_whatsapp_sidecar_started() {
             "[whatsapp-sidecar] spawned fallback process but health check still failed on {}",
             port
         );
+        terminate_sidecar_pid(pid);
+        return None;
     }
+
+    Some(pid)
 }
 
 fn main() {
+    let sidecar_pid: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
+    let sidecar_pid_setup = Arc::clone(&sidecar_pid);
+    let sidecar_pid_exit = Arc::clone(&sidecar_pid);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .setup(|_app| {
+        .setup(move |_app| {
+            let sidecar_pid_setup = Arc::clone(&sidecar_pid_setup);
             tauri::async_runtime::spawn(async move {
-                ensure_whatsapp_sidecar_started().await;
+                if let Some(pid) = ensure_whatsapp_sidecar_started().await {
+                    if let Ok(mut slot) = sidecar_pid_setup.lock() {
+                        *slot = Some(pid);
+                    }
+                }
             });
             Ok(())
         })
@@ -278,6 +324,15 @@ fn main() {
             whatsapp::whatsapp_send_message,
             whatsapp::whatsapp_get_inbox,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(move |_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(mut slot) = sidecar_pid_exit.lock() {
+                    if let Some(pid) = slot.take() {
+                        terminate_sidecar_pid(pid);
+                    }
+                }
+            }
+        });
 }
