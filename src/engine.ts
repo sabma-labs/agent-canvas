@@ -17,6 +17,7 @@ import {
   whatsappGetInbox,
   whatsappStatus,
 } from './messagingApi'
+import { ocrExtractText } from './ocrApi'
 import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
 
 type TelegramChatId = string | number
@@ -46,6 +47,60 @@ function parseJsonInput(input: string, errMsg: string, optional = false): any {
     if (optional) return null
     throw new Error(`${errMsg} — input was not valid JSON: ${s.slice(0, 120)}`)
   }
+}
+
+function buildOcrPayload(
+  input: string,
+  params: Record<string, unknown>,
+): {
+  payload: Record<string, unknown>
+  provider?: 'openai' | 'anthropic' | 'gemini'
+  model?: string
+  maxChars?: number
+} {
+  const parsed = parseJsonInput(input, '', true)
+  const payload: Record<string, unknown> =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? { ...(parsed as Record<string, unknown>) }
+      : {}
+
+  const raw = input.trim()
+  if (!payload.imageUrl && !payload.imageBase64 && !payload.localPath && raw) {
+    if (/^https?:\/\//i.test(raw)) {
+      payload.imageUrl = raw
+    } else if (/^data:image\//i.test(raw)) {
+      payload.imageBase64 = raw
+    } else if (/^[A-Za-z]:\\/.test(raw) || raw.startsWith('\\\\') || raw.startsWith('/')) {
+      payload.localPath = raw
+    }
+  }
+
+  if (typeof params.mimeType === 'string' && params.mimeType.trim()) {
+    payload.mimeType = params.mimeType.trim()
+  }
+  if (typeof params.prompt === 'string' && params.prompt.trim()) {
+    payload.prompt = params.prompt.trim()
+  }
+
+  if (!payload.imageUrl && !payload.imageBase64 && !payload.localPath) {
+    throw new Error(
+      'ocr_extract_text requires an image input: URL, local path, data URL, or JSON {imageUrl|imageBase64|localPath}.',
+    )
+  }
+
+  const provider =
+    params.provider === 'openai' ||
+    params.provider === 'anthropic' ||
+    params.provider === 'gemini'
+      ? (params.provider as 'openai' | 'anthropic' | 'gemini')
+      : undefined
+  const model = typeof params.model === 'string' && params.model.trim() ? params.model.trim() : undefined
+  const maxChars =
+    typeof params.maxChars === 'number' && params.maxChars > 0
+      ? Math.floor(params.maxChars)
+      : undefined
+
+  return { payload, provider, model, maxChars }
 }
 
 function interpolate(template: string, ctx: Record<string, string>): string {
@@ -381,6 +436,21 @@ async function executeNode(node: FlowNode): Promise<void> {
         case 'url_fetch':
           outRaw = await urlFetch(input)
           break
+        case 'ocr_extract_text': {
+          const cfg = buildOcrPayload(input, params)
+          const ocr = (await ocrExtractText(cfg.payload, {
+            provider: cfg.provider,
+            model: cfg.model,
+          })) as {
+            text?: string
+            [k: string]: unknown
+          }
+          if (cfg.maxChars && typeof ocr.text === 'string' && ocr.text.length > cfg.maxChars) {
+            ocr.text = ocr.text.slice(0, cfg.maxChars)
+          }
+          outRaw = ocr
+          break
+        }
 
         case 'gmail_search': {
           const max =

@@ -24,6 +24,18 @@
     "supportsParamsEditor": false
   },
   {
+    "id": "ocr_extract_text",
+    "family": "AI Utils",
+    "optionLabel": "ocr_extract_text · image to text",
+    "paletteLabel": "OCR Extract",
+    "defaultNodeLabel": "OCR Extract",
+    "subtitle": "OCR · IMAGE TO TEXT",
+    "inputHint": "image URL / local path / data URL, or JSON {imageUrl|imageBase64|localPath, mimeType?}",
+    "icon": "globe",
+    "color": "#14b8a6",
+    "supportsParamsEditor": true
+  },
+  {
     "id": "gmail_search",
     "family": "Gmail (requires Google connection)",
     "optionLabel": "gmail_search · search messages",

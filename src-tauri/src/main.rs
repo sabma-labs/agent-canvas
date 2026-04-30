@@ -3,6 +3,7 @@
 
 mod google;
 mod llm;
+mod ocr;
 mod telegram;
 mod whatsapp;
 
@@ -354,6 +355,7 @@ fn main() {
             google::calendar_events_list,
             google::calendar_events_create,
             llm::llm_call,
+            ocr::ocr_extract_text,
             telegram::telegram_send_message,
             telegram::telegram_get_updates,
             telegram::telegram_send_photo,

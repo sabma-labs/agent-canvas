@@ -445,6 +445,85 @@ function ToolParamsEditor({
     )
   }
 
+  if (toolType === 'ocr_extract_text') {
+    const provider =
+      params.provider === 'openai' ||
+      params.provider === 'anthropic' ||
+      params.provider === 'gemini'
+        ? (params.provider as 'openai' | 'anthropic' | 'gemini')
+        : ''
+    const model = typeof params.model === 'string' ? params.model : ''
+    const mimeType = typeof params.mimeType === 'string' ? params.mimeType : ''
+    const prompt =
+      typeof params.prompt === 'string' && params.prompt.trim()
+        ? params.prompt
+        : 'Extract all readable text from this image. Keep line breaks and preserve ordering.'
+    const maxChars = typeof params.maxChars === 'number' ? params.maxChars : 12000
+
+    return (
+      <>
+        <Field label="Provider (optional)">
+          <select
+            className={inputCls}
+            value={provider}
+            onChange={(e) =>
+              onChange({
+                ...params,
+                provider: e.target.value || undefined,
+              })
+            }
+          >
+            <option value="">Auto (follow default model family)</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="gemini">Gemini</option>
+          </select>
+        </Field>
+
+        <Field label="Model Override (optional)">
+          <input
+            className={inputCls}
+            value={model}
+            placeholder="e.g. gpt-4o-mini / claude-sonnet-4-6 / gemini-1.5-flash"
+            onChange={(e) => onChange({ ...params, model: e.target.value || undefined })}
+          />
+        </Field>
+
+        <Field label="MIME Type Hint (optional)">
+          <input
+            className={inputCls}
+            value={mimeType}
+            placeholder="e.g. image/jpeg"
+            onChange={(e) => onChange({ ...params, mimeType: e.target.value || undefined })}
+          />
+        </Field>
+
+        <Field label="OCR Prompt">
+          <textarea
+            className={inputCls}
+            rows={3}
+            value={prompt}
+            onChange={(e) => onChange({ ...params, prompt: e.target.value })}
+          />
+        </Field>
+
+        <Field label="Max Chars (truncate output)">
+          <input
+            type="number"
+            className={inputCls}
+            value={maxChars}
+            onChange={(e) =>
+              onChange({
+                ...params,
+                maxChars: e.target.value ? Number(e.target.value) : undefined,
+              })
+            }
+          />
+        </Field>
+      </>
+    )
+  }
+
   return null
 }
 
