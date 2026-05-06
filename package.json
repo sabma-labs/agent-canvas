@@ -1,7 +1,7 @@
 {
   "name": "agentcanvas",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,10 @@
     "build:sidecar": "node scripts/build-whatsapp-sidecar.mjs",
     "build:tauri": "npm run build:web && npm run build:sidecar",
     "preview": "vite preview",
-    "tauri": "node scripts/run-tauri.mjs"
+    "tauri": "node scripts/run-tauri.mjs",
+    "version:bump:patch": "node scripts/bump-version.mjs --patch",
+    "version:bump:minor": "node scripts/bump-version.mjs --minor",
+    "version:bump:major": "node scripts/bump-version.mjs --major"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",

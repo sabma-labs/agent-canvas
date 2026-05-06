@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useStore } from '../store'
 import { runWorkflow, stopHeartbeatLoop } from '../engine'
-import { TEMPLATES } from '../templates'
+import { TEMPLATES, Template } from '../templates'
 import {
   getGoogleStatus,
   startGoogleOAuth,
@@ -44,6 +44,7 @@ interface WorkflowFile {
 }
 
 type SettingsTab = 'general' | 'providers' | 'integrations'
+const USER_TEMPLATES_KEY = 'agentcanvas_user_templates_v1'
 
 const PROVIDER_META: Array<{ id: ApiProvider; label: string; hint: string }> = [
   { id: 'gemini', label: 'Gemini', hint: 'Google Gemini models and OCR' },
@@ -73,6 +74,33 @@ function makeWorkflowFilename(): string {
   )}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`
 }
 
+function readUserTemplates(): Template[] {
+  try {
+    const raw = localStorage.getItem(USER_TEMPLATES_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (t): t is Template =>
+        !!t &&
+        typeof t === 'object' &&
+        typeof (t as Template).id === 'string' &&
+        Array.isArray((t as Template).nodes) &&
+        Array.isArray((t as Template).edges),
+    )
+  } catch {
+    return []
+  }
+}
+
+function cloneNodes(nodes: FlowNode[]): FlowNode[] {
+  return JSON.parse(JSON.stringify(nodes)) as FlowNode[]
+}
+
+function cloneEdges(edges: FlowEdge[]): FlowEdge[] {
+  return JSON.parse(JSON.stringify(edges)) as FlowEdge[]
+}
+
 export function Toolbar() {
   const {
     isRunning,
@@ -87,6 +115,9 @@ export function Toolbar() {
   const [showHeartbeatPanel, setShowHeartbeatPanel] = useState(false)
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>('general')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [userTemplates, setUserTemplates] = useState<Template[]>(() => readUserTemplates())
+
+  const allTemplates = [...userTemplates, ...TEMPLATES]
 
   const nodeIdSet = new Set(nodes.map((n) => n.id))
   const validHeartbeatNodeIds = settings.heartbeatNodeIds.filter((id) => nodeIdSet.has(id))
@@ -163,13 +194,42 @@ export function Toolbar() {
   }
 
   const loadTemplate = (id: string) => {
-    const t = TEMPLATES.find((x) => x.id === id)
+    const t = allTemplates.find((x) => x.id === id)
     if (!t) return
     loadWorkflow(
-      t.nodes.map((n) => ({ ...n })),
-      t.edges.map((e) => ({ ...e })),
+      cloneNodes(t.nodes),
+      cloneEdges(t.edges),
     )
     setShowTemplates(false)
+  }
+
+  const saveCurrentAsTemplate = () => {
+    if (!nodes.length) {
+      alert('Current canvas is empty. Build a workflow first.')
+      return
+    }
+
+    const defaultName = `My Workflow ${new Date().toLocaleDateString()}`
+    const name = (window.prompt('Template name:', defaultName) || '').trim()
+    if (!name) return
+
+    const description = (
+      window.prompt('Template description (optional):', 'Saved from current canvas') || ''
+    ).trim()
+
+    const next: Template = {
+      id: `user_${Date.now().toString(36)}`,
+      name,
+      description: description || 'Saved from current canvas',
+      pattern: 'sequential',
+      nodes: cloneNodes(nodes),
+      edges: cloneEdges(edges),
+    }
+
+    const merged = [next, ...userTemplates]
+    setUserTemplates(merged)
+    localStorage.setItem(USER_TEMPLATES_KEY, JSON.stringify(merged))
+    alert(`Template saved: ${name}`)
   }
 
   const handleShare = async () => {
@@ -272,7 +332,17 @@ export function Toolbar() {
                 onClick={() => setShowTemplates(false)}
               />
               <div className="absolute left-0 top-full mt-1 w-80 bg-canvas-panel border border-canvas-border rounded-lg shadow-lg z-50 p-2 space-y-1 max-h-[70vh] overflow-y-auto">
-                {TEMPLATES.map((t) => (
+                <button
+                  onClick={saveCurrentAsTemplate}
+                  className="w-full text-left px-3 py-2 rounded-md border border-emerald-300/50 bg-emerald-500/10 hover:bg-emerald-500/15 transition"
+                >
+                  <div className="text-xs font-semibold text-emerald-700">+ Save Current as Template</div>
+                  <div className="text-[10px] text-emerald-700/90 mt-0.5 leading-tight">
+                    Store current canvas in your local template list.
+                  </div>
+                </button>
+
+                {allTemplates.map((t) => (
                   <button
                     key={t.id}
                     onClick={() => loadTemplate(t.id)}
@@ -568,6 +638,26 @@ export function Toolbar() {
                     </>
                   )}
 
+                  <div className="border-t border-canvas-border pt-4 space-y-2">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Legal Notice
+                    </div>
+                    <div className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-[11px] leading-relaxed text-zinc-700">
+                      <div className="font-semibold text-zinc-800">
+                        Internal Use Only · AI-Native Founder Bootcamp
+                      </div>
+                      <div className="mt-1">
+                        AgentCanvas is proprietary software developed by the Surrey Academy for Blockchain and Metaverse Applications, University of Surrey.
+                      </div>
+                      <div>
+                        Authors: Joe, Tao.
+                      </div>
+                      <div>
+                        This software is for internal use only. Distribution, external sharing, or republication is strictly prohibited.
+                      </div>
+                    </div>
+                  </div>
+
                 </>
               )}
 
@@ -593,25 +683,6 @@ export function Toolbar() {
                   </div>
                   <div className="border-t border-canvas-border pt-4">
                     <WhatsAppPanel />
-                  </div>
-                  <div className="border-t border-canvas-border pt-4 space-y-2">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                      Legal Notice
-                    </div>
-                    <div className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-[11px] leading-relaxed text-zinc-700">
-                      <div className="font-semibold text-zinc-800">
-                        Internal Use Only · AI-Native Founder Bootcamp
-                      </div>
-                      <div className="mt-1">
-                        AgentCanvas is proprietary software developed by the Surrey Academy for Blockchain and Metaverse Applications, University of Surrey.
-                      </div>
-                      <div>
-                        Authors: Joe, Tao.
-                      </div>
-                      <div>
-                        This software is for internal use only. Distribution, external sharing, or republication is strictly prohibited.
-                      </div>
-                    </div>
                   </div>
                 </>
               )}

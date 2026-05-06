@@ -1,6 +1,6 @@
 [package]
 name = "agentcanvas"
-version = "0.1.0"
+version = "1.1.0"
 description = "A visual multi-agent workflow builder"
 authors = ["Joe"]
 edition = "2021"

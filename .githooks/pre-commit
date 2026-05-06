@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+
+node scripts/bump-version.mjs --minor
+
+git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/tauri.conf.json src-tauri/sidecars/whatsapp/package.json
