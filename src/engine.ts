@@ -403,6 +403,7 @@ async function executeNode(node: FlowNode): Promise<void> {
         output: (node.data as FlowNodeData & { value: string }).value,
         duration: performance.now() - t0,
       })
+      })
       return
     }
 

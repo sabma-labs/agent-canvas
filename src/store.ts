@@ -71,6 +71,7 @@ const makeDefaultData = (kind: NodeKind): FlowNodeData => {
   switch (kind) {
     case 'input':
       return { ...base, kind, label: 'Input', value: '' }
+        fileSize: 0,
     case 'agent':
       return {
         ...base,

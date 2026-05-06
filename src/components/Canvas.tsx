@@ -24,6 +24,7 @@ import {
 
 const nodeTypes: NodeTypes = {
   input: InputNode,
+  file_input: InputNode,
   agent: AgentNode,
   tool: ToolNode,
   parallel: ParallelNode,
@@ -126,6 +127,7 @@ function CanvasInner() {
           nodeColor={(n) => {
             const colors: Record<string, string> = {
               input: '#10b981',
+              file_input: '#16a34a',
               agent: '#7c6fff',
               tool: '#06b6d4',
               parallel: '#ec4899',

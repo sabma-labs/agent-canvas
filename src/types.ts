@@ -4,6 +4,7 @@ export type NodeState = 'idle' | 'running' | 'waiting' | 'error' | 'complete'
 
 export type NodeKind =
   | 'input'
+  | 'file_input'
   | 'agent'
   | 'tool'
   | 'parallel'
@@ -29,6 +30,15 @@ export interface BaseNodeData {
 export interface InputNodeData extends BaseNodeData {
   kind: 'input'
   value: string
+}
+
+export interface FileInputNodeData extends BaseNodeData {
+  kind: 'file_input'
+  fileName?: string
+  mimeType?: string
+  fileSize?: number
+  fileCategory?: 'image' | 'pdf' | 'unknown'
+  fileDataUrl?: string
 }
 
 export interface AgentNodeData extends BaseNodeData {
@@ -72,6 +82,7 @@ export interface OutputNodeData extends BaseNodeData {
 
 export type FlowNodeData =
   | InputNodeData
+  | FileInputNodeData
   | AgentNodeData
   | ToolNodeData
   | ParallelNodeData

@@ -23,6 +23,7 @@ function Field({
 const inputCls =
   'w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-canvas-accent focus:outline-none'
 
+  return 'unknown'
 export function Inspector() {
   const { nodes, selectedId, updateNode, deleteNode, runMetrics } = useStore()
 

@@ -12,6 +12,7 @@ import {
   Calendar,
   Send,
   MessageCircle,
+  Upload,
 } from 'lucide-react'
 import { useStore } from '../store'
 import { FlowNodeData, NodeKind, ToolType } from '../types'
@@ -30,6 +31,7 @@ interface PaletteItem {
 
 const STRUCTURE: PaletteItem[] = [
   { kind: 'input', label: 'Input', icon: <Play size={14} />, color: '#10b981' },
+  { kind: 'file_input', label: 'File Input', icon: <Upload size={14} />, color: '#16a34a' },
   { kind: 'agent', label: 'Agent', icon: <Bot size={14} />, color: '#7c6fff' },
   { kind: 'parallel', label: 'Parallel', icon: <GitFork size={14} />, color: '#ec4899' },
   { kind: 'router', label: 'Router', icon: <Split size={14} />, color: '#f59e0b' },
