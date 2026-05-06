@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useStore } from '../store'
 import { FlowNodeData, ToolNodeData, ToolType } from '../types'
 import { Trash2 } from 'lucide-react'
@@ -23,9 +24,64 @@ function Field({
 const inputCls =
   'w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-canvas-accent focus:outline-none'
 
+const fileInputAccept =
+  '.pdf,application/pdf,image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff'
+
+const AGENT_MODEL_OPTIONS = [
+  { value: 'gpt-4o-mini', label: 'gpt-4o-mini (cheap, fast)' },
+  { value: 'gpt-4o', label: 'gpt-4o (smart, pricey)' },
+  { value: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
+  { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+  { value: 'deepseek-v4-flash', label: 'deepseek-v4-flash' },
+  { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro' },
+  { value: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite' },
+  { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
+  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+  { value: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview' },
+]
+
+function providerLabelFromModel(model: string): string {
+  if (model.startsWith('claude')) return 'Claude / Anthropic'
+  if (model.startsWith('deepseek')) return 'DeepSeek'
+  if (model.startsWith('gemini')) return 'Gemini / Google'
+  if (model.startsWith('gpt-') || model.startsWith('o')) return 'OpenAI'
+  return 'Unknown'
+}
+
+function ocrProviderLabel(
+  params: Record<string, unknown>,
+  fallbackModel: string,
+): string {
+  if (params.provider === 'openai') return 'OpenAI'
+  if (params.provider === 'anthropic') return 'Claude / Anthropic'
+  if (params.provider === 'gemini') return 'Gemini / Google'
+
+  const model = typeof params.model === 'string' && params.model.trim() ? params.model : fallbackModel
+  return providerLabelFromModel(model)
+}
+
+function inferFileCategory(file: File): 'image' | 'pdf' | 'unknown' {
+  const mime = (file.type || '').toLowerCase()
+  const name = (file.name || '').toLowerCase()
+  if (mime.startsWith('image/')) return 'image'
+  if (mime === 'application/pdf') return 'pdf'
+  if (name.endsWith('.pdf')) return 'pdf'
+  if (/\.(png|jpe?g|webp|gif|bmp|tiff?)$/.test(name)) return 'image'
   return 'unknown'
+}
+
+function toDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Failed to read file'))
+    reader.readAsDataURL(file)
+  })
+}
+
 export function Inspector() {
   const { nodes, selectedId, updateNode, deleteNode, runMetrics } = useStore()
+  const uploadRef = useRef<HTMLInputElement | null>(null)
 
   if (!selectedId) {
     return (
@@ -94,6 +150,79 @@ export function Inspector() {
           </Field>
         )}
 
+        {d.kind === 'file_input' && (
+          <>
+            <Field label="Upload File (PDF or image)">
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-700 hover:border-canvas-accent"
+                  onClick={() => uploadRef.current?.click()}
+                >
+                  Choose Local File
+                </button>
+                <input
+                  ref={uploadRef}
+                  type="file"
+                  accept={fileInputAccept}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]
+                    e.currentTarget.value = ''
+                    if (!file) return
+
+                    const category = inferFileCategory(file)
+                    if (category === 'unknown') {
+                      alert('Only PDF and image files are supported.')
+                      return
+                    }
+
+                    try {
+                      const fileDataUrl = await toDataUrl(file)
+                      set({
+                        fileName: file.name,
+                        mimeType: file.type || (category === 'pdf' ? 'application/pdf' : ''),
+                        fileSize: file.size,
+                        fileCategory: category,
+                        fileDataUrl,
+                      } as Partial<FlowNodeData>)
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : 'Unknown error'
+                      alert(`Failed to load file: ${msg}`)
+                    }
+                  }}
+                />
+                <div className="text-[10px] text-zinc-500 leading-snug">
+                  Image files will be passed to OCR as imageBase64. PDF upload is stored for future OCR support.
+                </div>
+              </div>
+            </Field>
+
+            <Field label="Detected Type">
+              <input
+                className={inputCls}
+                value={
+                  (d as { fileCategory?: string; mimeType?: string }).fileCategory
+                    ? `${(d as { fileCategory?: string }).fileCategory} · ${
+                        (d as { mimeType?: string }).mimeType || 'unknown mime'
+                      }`
+                    : ''
+                }
+                readOnly
+              />
+            </Field>
+
+            <Field label="Current File">
+              <input
+                className={inputCls}
+                value={(d as { fileName?: string }).fileName || ''}
+                placeholder="No file selected"
+                readOnly
+              />
+            </Field>
+          </>
+        )}
+
         {d.kind === 'agent' && (
           <>
             <Field label="Role">
@@ -109,17 +238,19 @@ export function Inspector() {
                 value={(d as { model: string }).model}
                 onChange={(e) => set({ model: e.target.value } as Partial<FlowNodeData>)}
               >
-                <option value="gpt-4o-mini">gpt-4o-mini (cheap, fast)</option>
-                <option value="gpt-4o">gpt-4o (smart, pricey)</option>
-                <option value="claude-haiku-4-5">claude-haiku-4-5</option>
-                <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
-                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
-                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
-                <option value="deepseek-chat">deepseek-chat (deprecated)</option>
-                <option value="deepseek-reasoner">deepseek-reasoner (deprecated)</option>
-                <option value="gemini-1.5-flash">gemini-1.5-flash</option>
-                <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+                {AGENT_MODEL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
+            </Field>
+            <Field label="Provider">
+              <input
+                className={inputCls}
+                value={providerLabelFromModel((d as { model: string }).model)}
+                readOnly
+              />
             </Field>
             <Field label="System Prompt · the agent's job description">
               <textarea
@@ -187,17 +318,21 @@ export function Inspector() {
                 value={(d as { model?: string }).model || 'gpt-4o-mini'}
                 onChange={(e) => set({ model: e.target.value } as Partial<FlowNodeData>)}
               >
-                <option value="gpt-4o-mini">gpt-4o-mini (cheap, fast)</option>
-                <option value="gpt-4o">gpt-4o (smart, pricey)</option>
-                <option value="claude-haiku-4-5">claude-haiku-4-5</option>
-                <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
-                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
-                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
-                <option value="deepseek-chat">deepseek-chat (deprecated)</option>
-                <option value="deepseek-reasoner">deepseek-reasoner (deprecated)</option>
-                <option value="gemini-1.5-flash">gemini-1.5-flash</option>
-                <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+                {AGENT_MODEL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
+            </Field>
+            <Field label="Provider">
+              <input
+                className={inputCls}
+                value={providerLabelFromModel(
+                  (d as { model?: string }).model || 'gpt-4o-mini',
+                )}
+                readOnly
+              />
             </Field>
             <Field label="Routes · comma separated">
               <input
@@ -452,8 +587,11 @@ function ToolParamsEditor({
       params.provider === 'anthropic' ||
       params.provider === 'gemini'
         ? (params.provider as 'openai' | 'anthropic' | 'gemini')
-        : ''
-    const model = typeof params.model === 'string' ? params.model : ''
+        : 'gemini'
+    const model =
+      typeof params.model === 'string' && params.model.trim()
+        ? params.model
+        : 'gemini-2.5-flash'
     const mimeType = typeof params.mimeType === 'string' ? params.mimeType : ''
     const prompt =
       typeof params.prompt === 'string' && params.prompt.trim()
@@ -463,31 +601,45 @@ function ToolParamsEditor({
 
     return (
       <>
-        <Field label="Provider (optional)">
+        <Field label="Current Provider">
+          <input
+            className={inputCls}
+            value={ocrProviderLabel(params, model || 'gemini-2.5-flash')}
+            readOnly
+          />
+        </Field>
+
+        <Field label="Provider">
           <select
             className={inputCls}
             value={provider}
             onChange={(e) =>
               onChange({
                 ...params,
-                provider: e.target.value || undefined,
+                provider: e.target.value as 'openai' | 'anthropic' | 'gemini',
               })
             }
           >
-            <option value="">Auto (follow default model family)</option>
+            <option value="gemini">Gemini</option>
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic</option>
-            <option value="gemini">Gemini</option>
           </select>
         </Field>
 
-        <Field label="Model Override (optional)">
-          <input
+        <Field label="Model">
+          <select
             className={inputCls}
             value={model}
-            placeholder="e.g. gpt-4o-mini / claude-sonnet-4-6 / gemini-1.5-flash"
-            onChange={(e) => onChange({ ...params, model: e.target.value || undefined })}
-          />
+            onChange={(e) => onChange({ ...params, model: e.target.value })}
+          >
+            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+          </select>
+          <div className="text-[10px] text-zinc-500 leading-snug mt-1">
+            Recommended: gemini-2.5-flash for quality/cost balance, or gemini-2.5-flash-lite for cheapest OCR.
+          </div>
         </Field>
 
         <Field label="MIME Type Hint (optional)">

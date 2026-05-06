@@ -31,6 +31,9 @@ import {
 } from '../messagingApi'
 import { QRCodeSVG } from 'qrcode.react'
 import { FlowEdge, FlowNode } from '../types'
+import { ApiProvider, ProviderSettings } from '../store'
+import { testProviderConnection } from '../llm'
+import { getErrorMessage } from '../util'
 
 interface WorkflowFile {
   app: 'agentcanvas'
@@ -39,6 +42,15 @@ interface WorkflowFile {
   nodes: FlowNode[]
   edges: FlowEdge[]
 }
+
+type SettingsTab = 'general' | 'providers' | 'integrations'
+
+const PROVIDER_META: Array<{ id: ApiProvider; label: string; hint: string }> = [
+  { id: 'gemini', label: 'Gemini', hint: 'Google Gemini models and OCR' },
+  { id: 'openai', label: 'OpenAI', hint: 'GPT models from OpenAI' },
+  { id: 'anthropic', label: 'Anthropic', hint: 'Claude models' },
+  { id: 'deepseek', label: 'DeepSeek', hint: 'DeepSeek chat and reasoning models' },
+]
 
 function toWorkflowPayload(raw: unknown): { nodes: FlowNode[]; edges: FlowEdge[] } {
   const obj = raw as Record<string, unknown>
@@ -73,6 +85,7 @@ export function Toolbar() {
   const [showSettings, setShowSettings] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
   const [showHeartbeatPanel, setShowHeartbeatPanel] = useState(false)
+  const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>('general')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
 
   const nodeIdSet = new Set(nodes.map((n) => n.id))
@@ -470,9 +483,29 @@ export function Toolbar() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-sm font-semibold mb-3 text-zinc-800">Settings</div>
+            <div className="flex gap-2 mb-4">
+              {[
+                { id: 'general', label: 'General' },
+                { id: 'providers', label: 'Providers' },
+                { id: 'integrations', label: 'Integrations' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveSettingsTab(tab.id as SettingsTab)}
+                  className={`px-3 py-1.5 text-xs rounded border transition ${
+                    activeSettingsTab === tab.id
+                      ? 'bg-canvas-accent/15 border-canvas-accent text-canvas-accent'
+                      : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
             <div className="space-y-4">
-              <>
+              {activeSettingsTab === 'general' && (
+                <>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
                       API Mode
@@ -486,7 +519,7 @@ export function Toolbar() {
                             : 'border-canvas-border text-zinc-600 hover:bg-zinc-50'
                         }`}
                       >
-                        Direct (your API key)
+                        Direct (provider keys)
                       </button>
                       <button
                         onClick={() => updateSettings({ apiMode: 'proxy' })}
@@ -501,23 +534,7 @@ export function Toolbar() {
                     </div>
                   </div>
 
-                  {settings.apiMode === 'direct' ? (
-                    <div>
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                        API Key (stored locally in your browser only)
-                      </div>
-                      <input
-                        type="password"
-                        className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400"
-                        placeholder="OpenAI / Anthropic / DeepSeek / Gemini API key"
-                        value={settings.apiKey}
-                        onChange={(e) => updateSettings({ apiKey: e.target.value })}
-                      />
-                      <div className="text-[10px] text-zinc-600 mt-1">
-                        Key never leaves your device. It goes directly to the LLM provider.
-                      </div>
-                    </div>
-                  ) : (
+                  {settings.apiMode === 'proxy' && (
                     <>
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
@@ -544,32 +561,24 @@ export function Toolbar() {
                     </>
                   )}
 
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                      DeepSeek Thinking Mode (v4-flash)
-                    </div>
-                    <select
-                      className="w-full bg-canvas-bg border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
-                      value={settings.deepseekThinkingMode}
-                      onChange={(e) =>
-                        updateSettings({
-                          deepseekThinkingMode: e.target.value as
-                            | 'default'
-                            | 'thinking'
-                            | 'non-thinking',
-                        })
-                      }
-                    >
-                      <option value="default">Default (provider decides)</option>
-                      <option value="thinking">Thinking</option>
-                      <option value="non-thinking">Non-thinking</option>
-                    </select>
-                    <div className="text-[10px] text-zinc-500 mt-1">
-                      Applies to deepseek-v4-flash by mapping to legacy compatibility modes.
-                    </div>
-                  </div>
+                </>
+              )}
 
-                  <div className="border-t border-canvas-border pt-4">
+              {activeSettingsTab === 'providers' && (
+                <ProviderSettingsPanel
+                  apiMode={settings.apiMode}
+                  providers={settings.providers}
+                  deepseekThinkingMode={settings.deepseekThinkingMode}
+                  onDeepseekThinkingModeChange={(deepseekThinkingMode) =>
+                    updateSettings({ deepseekThinkingMode })
+                  }
+                  onChange={(providers) => updateSettings({ providers })}
+                />
+              )}
+
+              {activeSettingsTab === 'integrations' && (
+                <>
+                  <div className="border-t border-canvas-border pt-4 first:border-t-0 first:pt-0">
                     <GoogleConnectionPanel />
                   </div>
                   <div className="border-t border-canvas-border pt-4">
@@ -578,7 +587,8 @@ export function Toolbar() {
                   <div className="border-t border-canvas-border pt-4">
                     <WhatsAppPanel />
                   </div>
-              </>
+                </>
+              )}
             </div>
 
             <button
@@ -736,6 +746,175 @@ function GoogleConnectionPanel() {
           {err && <div className="text-[10px] text-red-600 mt-1">{err}</div>}
         </div>
       )}
+    </div>
+  )
+}
+
+function ProviderSettingsPanel({
+  apiMode,
+  providers,
+  deepseekThinkingMode,
+  onDeepseekThinkingModeChange,
+  onChange,
+}: {
+  apiMode: 'proxy' | 'direct'
+  providers: ProviderSettings
+  deepseekThinkingMode: 'default' | 'thinking' | 'non-thinking'
+  onDeepseekThinkingModeChange: (
+    value: 'default' | 'thinking' | 'non-thinking',
+  ) => void
+  onChange: (providers: ProviderSettings) => void
+}) {
+  const [testState, setTestState] = useState<
+    Partial<Record<ApiProvider, { status: 'idle' | 'testing' | 'success' | 'error'; message?: string }>>
+  >({})
+
+  const updateProvider = (provider: ApiProvider, patch: Partial<ProviderSettings[ApiProvider]>) => {
+    onChange({
+      ...providers,
+      [provider]: {
+        ...providers[provider],
+        ...patch,
+      },
+    })
+  }
+
+  const runTest = async (provider: ApiProvider) => {
+    const entry = providers[provider]
+    if (!entry.enabled) {
+      setTestState((state) => ({
+        ...state,
+        [provider]: { status: 'error', message: 'Provider is disabled' },
+      }))
+      return
+    }
+    if (!entry.apiKey.trim()) {
+      setTestState((state) => ({
+        ...state,
+        [provider]: { status: 'error', message: 'API key is empty' },
+      }))
+      return
+    }
+
+    setTestState((state) => ({
+      ...state,
+      [provider]: { status: 'testing', message: 'Testing…' },
+    }))
+
+    try {
+      const res = await testProviderConnection({
+        provider,
+        apiKey: entry.apiKey,
+        deepseekThinkingMode,
+      })
+      setTestState((state) => ({
+        ...state,
+        [provider]: {
+          status: 'success',
+          message: `Connected with ${res.model}${res.text ? ` · ${res.text.slice(0, 32)}` : ''}`,
+        },
+      }))
+    } catch (error) {
+      setTestState((state) => ({
+        ...state,
+        [provider]: { status: 'error', message: getErrorMessage(error) },
+      }))
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+          Model Providers
+        </div>
+        <div className="text-[11px] text-zinc-500 leading-snug">
+          Each provider has an independent enable switch and API key. Canvas nodes use the key that matches the selected model provider.
+          {apiMode === 'proxy' && ' Proxy mode bypasses these keys and uses your workshop proxy instead.'}
+        </div>
+      </div>
+
+      {PROVIDER_META.map((provider) => {
+        const value = providers[provider.id]
+        const currentTest = testState[provider.id] || { status: 'idle' as const }
+        return (
+          <div
+            key={provider.id}
+            className="rounded-lg border border-canvas-border bg-canvas-bg p-3 space-y-2"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-800">{provider.label}</div>
+                <div className="text-[10px] text-zinc-500">{provider.hint}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="flex items-center gap-2 text-[11px] text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={value.enabled}
+                    onChange={(e) => updateProvider(provider.id, { enabled: e.target.checked })}
+                  />
+                  Enabled
+                </label>
+                <button
+                  type="button"
+                  disabled={currentTest.status === 'testing'}
+                  onClick={() => void runTest(provider.id)}
+                  className="px-2 py-1 text-[11px] rounded border border-canvas-border text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  {currentTest.status === 'testing' ? 'Testing…' : 'Test'}
+                </button>
+              </div>
+            </div>
+
+            <input
+              type="password"
+              className="w-full bg-canvas-panel border border-canvas-border rounded px-2 py-1.5 text-xs font-mono text-zinc-800 placeholder:text-zinc-400"
+              placeholder={`${provider.label} API key`}
+              value={value.apiKey}
+              onChange={(e) => updateProvider(provider.id, { apiKey: e.target.value })}
+            />
+
+            {provider.id === 'deepseek' && (
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                  DeepSeek Thinking Mode (v4-flash)
+                </div>
+                <select
+                  className="w-full bg-canvas-panel border border-canvas-border rounded px-2 py-1.5 text-xs text-zinc-800"
+                  value={deepseekThinkingMode}
+                  onChange={(e) =>
+                    onDeepseekThinkingModeChange(
+                      e.target.value as 'default' | 'thinking' | 'non-thinking',
+                    )
+                  }
+                >
+                  <option value="default">Default (provider decides)</option>
+                  <option value="thinking">Thinking</option>
+                  <option value="non-thinking">Non-thinking</option>
+                </select>
+                <div className="text-[10px] text-zinc-500 mt-1">
+                  Applies to deepseek-v4-flash by mapping to legacy compatibility modes.
+                </div>
+              </div>
+            )}
+
+            {currentTest.status !== 'idle' && currentTest.message && (
+              <div
+                className={
+                  currentTest.status === 'success'
+                    ? 'text-[10px] text-emerald-600'
+                    : currentTest.status === 'error'
+                      ? 'text-[10px] text-red-600'
+                      : 'text-[10px] text-zinc-500'
+                }
+              >
+                {currentTest.message}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
