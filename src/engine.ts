@@ -18,6 +18,7 @@ import {
   whatsappStatus,
 } from './messagingApi'
 import { ocrExtractText } from './ocrApi'
+import { csvAppendRows } from './bookkeepingApi'
 import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
 import { getErrorMessage } from './util'
 
@@ -30,7 +31,7 @@ function toTelegramChatId(value: unknown): TelegramChatId | null {
 function parseJsonInput(input: string, errMsg: string, optional = false): any {
   let s = (input || '').trim()
   // Strip markdown code fences (agents often wrap JSON in ```json ... ```)
-  s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
+  s = s.replace(/^```\s*(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
   if (!s) {
     if (optional) return null
     throw new Error(`${errMsg} (got empty input)`)
@@ -513,6 +514,28 @@ async function executeNode(node: FlowNode): Promise<void> {
             ocr.text = ocr.text.slice(0, cfg.maxChars)
           }
           outRaw = ocr
+          break
+        }
+        case 'csv_append_rows': {
+          const parsed = parseJsonInput(
+            input,
+            'csv_append_rows requires JSON from receipt/invoice classifier',
+          )
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('csv_append_rows input must be a JSON object')
+          }
+
+          const payload = { ...(parsed as Record<string, unknown>) }
+          const documentType =
+            params.documentType === 'receipt' || params.documentType === 'invoice'
+              ? (params.documentType as 'receipt' | 'invoice')
+              : undefined
+          const baseDir =
+            typeof params.baseDir === 'string' && params.baseDir.trim()
+              ? params.baseDir.trim()
+              : undefined
+
+          outRaw = await csvAppendRows(payload, { documentType, baseDir })
           break
         }
 

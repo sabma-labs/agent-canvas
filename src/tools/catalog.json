@@ -36,6 +36,18 @@
     "supportsParamsEditor": true
   },
   {
+    "id": "csv_append_rows",
+    "family": "Bookkeeping",
+    "optionLabel": "csv_append_rows · append receipt/invoice to CSV",
+    "paletteLabel": "CSV Append",
+    "defaultNodeLabel": "CSV Append",
+    "subtitle": "BOOKKEEPING · CSV",
+    "inputHint": "JSON from receipt/invoice classifier",
+    "icon": "globe",
+    "color": "#16a34a",
+    "supportsParamsEditor": false
+  },
+  {
     "id": "gmail_search",
     "family": "Gmail (requires Google connection)",
     "optionLabel": "gmail_search · search messages",
