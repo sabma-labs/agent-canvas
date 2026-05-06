@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar'
 import { Inspector } from './components/Inspector'
 import { Toolbar } from './components/Toolbar'
 import { Canvas, GateModal } from './components/Canvas'
+import { RuntimeConsole } from './components/RuntimeConsole'
 import { FlowEdge, FlowNode } from './types'
 import { useStore } from './store'
 
@@ -83,6 +84,7 @@ export default function App() {
           </div>
         </div>
         <GateModal />
+        <RuntimeConsole />
       </div>
     </div>
   )

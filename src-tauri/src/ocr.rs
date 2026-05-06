@@ -178,6 +178,11 @@ fn extract_gemini_text(res: &Value) -> String {
         .unwrap_or_default()
 }
 
+fn truncate_json(v: &Value, limit: usize) -> String {
+    let s = serde_json::to_string(v).unwrap_or_else(|_| "<failed to serialize>".to_string());
+    s.chars().take(limit).collect::<String>()
+}
+
 #[tauri::command]
 pub async fn ocr_extract_text(
     provider: String,
@@ -249,7 +254,14 @@ pub async fn ocr_extract_text(
                         + u.get("output_tokens").and_then(|v| v.as_i64()).unwrap_or(0)
                 })
                 .unwrap_or(0);
-            (extract_anthropic_text(&res), tokens)
+            let text = extract_anthropic_text(&res);
+            if text.trim().is_empty() {
+                return Err(anyhow!(
+                    "Anthropic returned empty OCR text. Response snippet: {}",
+                    truncate_json(&res, 500)
+                ));
+            }
+            (text, tokens)
         } else if provider_trimmed == "gemini" {
             let body = serde_json::json!({
                 "contents": [{
@@ -291,7 +303,20 @@ pub async fn ocr_extract_text(
                     )
                 })
                 .unwrap_or(0);
-            (extract_gemini_text(&res), tokens)
+            let text = extract_gemini_text(&res);
+            if text.trim().is_empty() {
+                let block = res
+                    .get("promptFeedback")
+                    .and_then(|p| p.get("blockReason"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("none");
+                return Err(anyhow!(
+                    "Gemini returned empty OCR text (blockReason: {}). Response snippet: {}",
+                    block,
+                    truncate_json(&res, 500)
+                ));
+            }
+            (text, tokens)
         } else {
             let body = serde_json::json!({
                 "model": model,
@@ -327,7 +352,14 @@ pub async fn ocr_extract_text(
                 .and_then(|u| u.get("total_tokens"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            (extract_openai_text(&res), tokens)
+            let text = extract_openai_text(&res);
+            if text.trim().is_empty() {
+                return Err(anyhow!(
+                    "OpenAI returned empty OCR text. Response snippet: {}",
+                    truncate_json(&res, 500)
+                ));
+            }
+            (text, tokens)
         };
 
         Ok(serde_json::json!({

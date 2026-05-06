@@ -10,10 +10,28 @@ import {
 import { FlowNode, FlowEdge, NodeKind, FlowNodeData, RunMetrics } from './types'
 import { getToolDefinition } from './tools'
 
+export interface RuntimeLogEntry {
+  id: string
+  ts: number
+  level: 'info' | 'warn' | 'error'
+  message: string
+  nodeId?: string
+}
+
+export type ApiProvider = 'openai' | 'anthropic' | 'gemini' | 'deepseek'
+
+export interface ProviderSetting {
+  enabled: boolean
+  apiKey: string
+}
+
+export type ProviderSettings = Record<ApiProvider, ProviderSetting>
+
 interface Settings {
   apiMode: 'proxy' | 'direct'
   proxyUrl: string
   proxyToken: string
+  providers: ProviderSettings
   apiKey: string
   defaultModel: string
   chaosMode: boolean
@@ -45,6 +63,7 @@ interface Store {
   isRunning: boolean
   runMetrics: RunMetrics | null
   pendingGate: { nodeId: string; message: string } | null
+  runtimeLogs: RuntimeLogEntry[]
   settings: Settings
 
   onNodesChange: (c: NodeChange[]) => void
@@ -63,6 +82,8 @@ interface Store {
   setRunning: (running: boolean) => void
   setMetrics: (m: RunMetrics | null) => void
   setPendingGate: (g: { nodeId: string; message: string } | null) => void
+  appendLog: (entry: Omit<RuntimeLogEntry, 'id' | 'ts'>) => void
+  clearLogs: () => void
   updateSettings: (s: Partial<Settings>) => void
 }
 
@@ -71,7 +92,17 @@ const makeDefaultData = (kind: NodeKind): FlowNodeData => {
   switch (kind) {
     case 'input':
       return { ...base, kind, label: 'Input', value: '' }
+    case 'file_input':
+      return {
+        ...base,
+        kind,
+        label: 'File Input',
+        fileName: '',
+        mimeType: '',
         fileSize: 0,
+        fileCategory: 'unknown',
+        fileDataUrl: '',
+      }
     case 'agent':
       return {
         ...base,
@@ -116,21 +147,47 @@ const makeDefaultData = (kind: NodeKind): FlowNodeData => {
   }
 }
 
+function readProviderSetting(
+  provider: ApiProvider,
+  fallbackApiKey = '',
+): ProviderSetting {
+  const key = localStorage.getItem(`agentcanvas_provider_${provider}_api_key`) || ''
+  const enabledRaw = localStorage.getItem(`agentcanvas_provider_${provider}_enabled`)
+  const enabled = enabledRaw === null ? provider === 'gemini' : enabledRaw === 'true'
+
+  return {
+    enabled,
+    apiKey: key || (provider === 'gemini' ? fallbackApiKey : ''),
+  }
+}
+
+function readProviderSettings(fallbackApiKey = ''): ProviderSettings {
+  return {
+    openai: readProviderSetting('openai', fallbackApiKey),
+    anthropic: readProviderSetting('anthropic', fallbackApiKey),
+    gemini: readProviderSetting('gemini', fallbackApiKey),
+    deepseek: readProviderSetting('deepseek', fallbackApiKey),
+  }
+}
+
 let idCounter = 1
 const newId = () => `n${idCounter++}_${Date.now().toString(36)}`
 
 export const useStore = create<Store>((set, get) => ({
+  // Keep the legacy global API key for backward compatibility and migration.
   nodes: [],
   edges: [],
   selectedId: null,
   isRunning: false,
   runMetrics: null,
   pendingGate: null,
+  runtimeLogs: [],
   settings: {
     apiMode: 'direct',
     proxyUrl: '',
     proxyToken: '',
     apiKey: localStorage.getItem('agentcanvas_api_key') || '',
+    providers: readProviderSettings(localStorage.getItem('agentcanvas_api_key') || ''),
     defaultModel: 'gpt-4o-mini',
     chaosMode: false,
     googleDesktopClientId: localStorage.getItem('agentcanvas_google_desktop_client_id') || '',
@@ -218,12 +275,36 @@ export const useStore = create<Store>((set, get) => ({
   setRunning: (running) => set({ isRunning: running }),
   setMetrics: (m) => set({ runMetrics: m }),
   setPendingGate: (g) => set({ pendingGate: g }),
+  appendLog: (entry) =>
+    set((state) => {
+      const next: RuntimeLogEntry = {
+        id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        ts: Date.now(),
+        ...entry,
+      }
+      const logs = [...state.runtimeLogs, next]
+      return { runtimeLogs: logs.slice(-300) }
+    }),
+  clearLogs: () => set({ runtimeLogs: [] }),
 
   updateSettings: (s) => {
     const next = { ...get().settings, ...s }
     set({ settings: next })
     if (s.apiKey !== undefined) {
       localStorage.setItem('agentcanvas_api_key', s.apiKey)
+    }
+    if (s.providers !== undefined) {
+      const providers = s.providers
+      ;(Object.keys(providers) as ApiProvider[]).forEach((provider) => {
+        localStorage.setItem(
+          `agentcanvas_provider_${provider}_enabled`,
+          String(providers[provider].enabled),
+        )
+        localStorage.setItem(
+          `agentcanvas_provider_${provider}_api_key`,
+          providers[provider].apiKey,
+        )
+      })
     }
     if (s.googleDesktopClientId !== undefined) {
       localStorage.setItem('agentcanvas_google_desktop_client_id', s.googleDesktopClientId)

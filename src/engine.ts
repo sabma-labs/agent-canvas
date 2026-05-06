@@ -19,6 +19,7 @@ import {
 } from './messagingApi'
 import { ocrExtractText } from './ocrApi'
 import { FlowNode, FlowEdge, FlowNodeData, RunMetrics, ToolNodeData } from './types'
+import { getErrorMessage } from './util'
 
 type TelegramChatId = string | number
 
@@ -380,9 +381,14 @@ function startHeartbeatLoopFromSettings() {
 }
 
 async function executeNode(node: FlowNode): Promise<void> {
-  const { nodes, edges, settings, updateNode, setPendingGate } = useStore.getState()
+  const { nodes, edges, settings, updateNode, setPendingGate, appendLog } = useStore.getState()
   const t0 = performance.now()
   updateNode(node.id, { state: 'running' })
+  appendLog({
+    level: 'info',
+    nodeId: node.id,
+    message: `[${node.data.kind}] ${node.data.label} started`,
+  })
 
   if (settings.chaosMode && Math.random() < 0.3 && node.data.kind !== 'input') {
     await new Promise((r) => setTimeout(r, 400))
@@ -390,6 +396,11 @@ async function executeNode(node: FlowNode): Promise<void> {
       state: 'error',
       error: 'Simulated failure (Chaos Mode). Add a Gate node to handle this.',
       duration: performance.now() - t0,
+    })
+    appendLog({
+      level: 'warn',
+      nodeId: node.id,
+      message: `[${node.data.kind}] ${node.data.label} failed by Chaos Mode`,
     })
     throw new Error('chaos')
   }
@@ -403,6 +414,48 @@ async function executeNode(node: FlowNode): Promise<void> {
         output: (node.data as FlowNodeData & { value: string }).value,
         duration: performance.now() - t0,
       })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[input] ${node.data.label} completed`,
+      })
+      return
+    }
+
+    if (node.data.kind === 'file_input') {
+      const d = node.data as FlowNodeData & {
+        fileName?: string
+        mimeType?: string
+        fileCategory?: 'image' | 'pdf' | 'unknown'
+        fileDataUrl?: string
+      }
+
+      if (!d.fileDataUrl || !d.fileName) {
+        throw new Error('file_input has no selected file. Upload a local PDF/image first.')
+      }
+
+      const payload: Record<string, unknown> = {
+        fileName: d.fileName,
+        mimeType: d.mimeType,
+        fileCategory: d.fileCategory || 'unknown',
+      }
+
+      if (d.fileCategory === 'image') {
+        payload.imageBase64 = d.fileDataUrl
+      } else if (d.fileCategory === 'pdf') {
+        payload.pdfBase64 = d.fileDataUrl
+        payload.note = 'PDF uploaded. Current OCR tool expects image input (imageBase64/imageUrl/localPath).'
+      }
+
+      updateNode(node.id, {
+        state: 'complete',
+        output: JSON.stringify(payload, null, 2),
+        duration: performance.now() - t0,
+      })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[file_input] ${node.data.label} prepared ${String(payload.fileCategory || 'unknown')} payload`,
       })
       return
     }
@@ -422,6 +475,11 @@ async function executeNode(node: FlowNode): Promise<void> {
         cost: res.cost,
         duration: performance.now() - t0,
       })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[agent] ${node.data.label} completed (${res.tokens} tokens)`,
+      })
       return
     }
 
@@ -439,6 +497,11 @@ async function executeNode(node: FlowNode): Promise<void> {
           break
         case 'ocr_extract_text': {
           const cfg = buildOcrPayload(input, params)
+          appendLog({
+            level: 'info',
+            nodeId: node.id,
+            message: `[tool:ocr_extract_text] ${node.data.label} request provider=${cfg.provider || 'auto'} model=${cfg.model || 'auto'}`,
+          })
           const ocr = (await ocrExtractText(cfg.payload, {
             provider: cfg.provider,
             model: cfg.model,
@@ -577,6 +640,11 @@ async function executeNode(node: FlowNode): Promise<void> {
         output: out,
         duration: performance.now() - t0,
       })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[tool:${d.toolType}] ${node.data.label} completed`,
+      })
       return
     }
 
@@ -585,6 +653,11 @@ async function executeNode(node: FlowNode): Promise<void> {
         state: 'complete',
         output: input,
         duration: performance.now() - t0,
+      })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[parallel] ${node.data.label} completed`,
       })
       return
     }
@@ -615,6 +688,11 @@ async function executeNode(node: FlowNode): Promise<void> {
         cost: res.cost,
         duration: performance.now() - t0,
       } as Partial<FlowNodeData>)
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[router] ${node.data.label} selected route: ${picked}`,
+      })
       return
     }
 
@@ -643,6 +721,11 @@ async function executeNode(node: FlowNode): Promise<void> {
           error: 'Rejected by human reviewer',
           duration: performance.now() - t0,
         })
+        appendLog({
+          level: 'warn',
+          nodeId: node.id,
+          message: `[gate] ${node.data.label} rejected by human reviewer`,
+        })
         throw new Error('rejected')
       }
 
@@ -650,6 +733,11 @@ async function executeNode(node: FlowNode): Promise<void> {
         state: 'complete',
         output: input,
         duration: performance.now() - t0,
+      })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[gate] ${node.data.label} approved`,
       })
       return
     }
@@ -660,15 +748,25 @@ async function executeNode(node: FlowNode): Promise<void> {
         output: input,
         duration: performance.now() - t0,
       })
+      appendLog({
+        level: 'info',
+        nodeId: node.id,
+        message: `[output] ${node.data.label} completed`,
+      })
       return
     }
   } catch (e) {
-    const msg = (e as Error).message
+    const msg = getErrorMessage(e)
     if (msg !== 'chaos' && msg !== 'rejected') {
       updateNode(node.id, {
         state: 'error',
         error: msg,
         duration: performance.now() - t0,
+      })
+      appendLog({
+        level: 'error',
+        nodeId: node.id,
+        message: `[${node.data.kind}] ${node.data.label} error: ${msg}`,
       })
     }
     throw e
@@ -676,7 +774,7 @@ async function executeNode(node: FlowNode): Promise<void> {
 }
 
 export async function runWorkflow(options: RunWorkflowOptions = {}): Promise<void> {
-  const { nodes, edges, resetStates, setRunning, setMetrics } = useStore.getState()
+  const { nodes, edges, resetStates, setRunning, setMetrics, appendLog } = useStore.getState()
   const subset =
     options.subsetNodeIds && options.subsetNodeIds.length > 0
       ? new Set(options.subsetNodeIds)
@@ -689,6 +787,11 @@ export async function runWorkflow(options: RunWorkflowOptions = {}): Promise<voi
     : edges
 
   if (runnableNodes.length === 0) return
+
+  appendLog({
+    level: 'info',
+    message: `Workflow run started (${runnableNodes.length} nodes)` ,
+  })
 
   if (fullRun) {
     if (!options.fromHeartbeat) {
@@ -713,6 +816,10 @@ export async function runWorkflow(options: RunWorkflowOptions = {}): Promise<voi
     }
   } catch (e) {
     console.error('Workflow aborted:', e)
+    appendLog({
+      level: 'error',
+      message: `Workflow aborted: ${(e as Error).message}`,
+    })
   }
 
   const finalNodes = useStore
@@ -724,6 +831,10 @@ export async function runWorkflow(options: RunWorkflowOptions = {}): Promise<voi
     totalCost: finalNodes.reduce((s, n) => s + (n.data.cost || 0), 0),
   }
   setMetrics(metrics)
+  appendLog({
+    level: 'info',
+    message: `Workflow run finished in ${(metrics.totalMs / 1000).toFixed(2)}s`,
+  })
 
   if (fullRun && !options.fromHeartbeat) {
     setRunning(false)
